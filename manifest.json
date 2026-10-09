@@ -11,6 +11,7 @@
   ],
   "host_permissions": [
     "*://*/*",
+    "file:///*",
     "https://www.googleapis.com/*"
   ],
   "oauth2": {
@@ -22,7 +23,7 @@
   },
   "content_scripts": [
     {
-      "matches": ["*://*/*"],
+      "matches": ["*://*/*", "file:///*"],
       "js": ["lib/xpath.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_idle"

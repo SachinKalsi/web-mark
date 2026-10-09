@@ -14,6 +14,7 @@ Highlight text on any webpage in different colours and take page-level notes. Da
 2. Open Chrome and go to `chrome://extensions/`.
 3. Enable **Developer mode** (top right).
 4. Click **Load unpacked** and select this folder (e.g. `web-mark` or your repo name).
+5. To use Web Mark on local files (`file://`), click **Details** on Web Mark in `chrome://extensions/` and toggle ON **Allow access to file URLs**.
 
 For **Sync to Google Sheets**, edit `manifest.json` and replace `YOUR_CLIENT_ID.apps.googleusercontent.com` with your Google OAuth Client ID (see Google Sheets setup below).
 

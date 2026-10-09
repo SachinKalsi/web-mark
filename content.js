@@ -18,7 +18,13 @@
   function normalizeUrl(url) {
     try {
       const u = new URL(url);
-      return u.origin + u.pathname;
+      if (u.protocol === 'file:') {
+        return 'file://' + u.pathname;
+      }
+      if (u.origin && u.origin !== 'null') {
+        return u.origin + u.pathname;
+      }
+      return u.protocol + '//' + u.pathname;
     } catch {
       return url;
     }
