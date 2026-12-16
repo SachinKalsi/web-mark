@@ -190,7 +190,7 @@
     if (!isContentUrl(window.location.href)) return false;
     if (isEditable(range.startContainer) || isEditable(range.endContainer)) return false;
     if (isInOwnUi(range.commonAncestorContainer)) return false;
-    const text = range.toString();
+    const text = Anchor.rangeText(range);
     if (!text.trim()) return false;
     const anchor = Anchor.serializeRange(range);
     if (!anchor) return false;
@@ -266,11 +266,23 @@
         missing.push(h);
         continue;
       }
-      if (fresh) {
+      if (h._legacyFrom) {
+        // Saved by an older version under the address without its ?query; it belongs here.
+        adopt(h, fresh);
+      } else if (fresh) {
         send({ action: 'updateHighlight', url: pageKey(), highlightId: h.id, anchor: fresh });
       }
     }
     return missing;
+  }
+
+  function adopt(h, fresh) {
+    const highlight = Object.assign({}, h, fresh || {});
+    delete highlight._legacyFrom;
+    known.set(h.id, highlight);
+    unsaved.add(h.id);
+    send({ action: 'adoptHighlight', fromUrl: h._legacyFrom, url: pageKey(), highlightId: h.id, anchor: fresh || null })
+      .then(() => unsaved.delete(h.id));
   }
 
   function stopRetrying() {
@@ -312,10 +324,15 @@
   }
 
   function loadAndRestore() {
-    return send({ action: 'getHighlights', url: pageKey() }).then(response => {
+    return send({ action: 'getHighlights', url: pageKey(), includeLegacy: true }).then(response => {
       if (response && Array.isArray(response.highlights)) {
         remember(response.highlights);
-        restore(response.highlights);
+        const ids = new Set(response.highlights.map(h => h && h.id));
+        // Candidates from the pre-query-string key: only placed (and moved here) if their text is on this page.
+        const legacy = (response.legacy || [])
+          .filter(h => h && h.id && !ids.has(h.id) && (h.text || '').trim())
+          .map(h => Object.assign({}, h, { _legacyFrom: response.legacyUrl }));
+        restore(response.highlights.concat(legacy));
         return true;
       }
       return false;

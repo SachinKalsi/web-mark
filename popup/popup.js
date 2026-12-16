@@ -227,8 +227,9 @@
       els.shortcutHint.append(el('span', null, 'On/off'), el('kbd', null, shortcut));
       els.shortcutHint.title = 'Keyboard shortcut for highlighting on/off. Click to change it.';
     } else {
-      els.shortcutHint.textContent = 'Set a shortcut';
-      els.shortcutHint.title = 'Pick a keyboard shortcut to turn highlighting on or off';
+      // Chrome leaves the suggested key unassigned if something else already uses it.
+      els.shortcutHint.append(el('span', null, 'On/off'), el('kbd', 'unset', 'Set key'));
+      els.shortcutHint.title = 'No keyboard shortcut is assigned yet. Click to pick one in Chrome’s shortcut settings.';
     }
     els.shortcutHint.hidden = false;
     if (!highlights.length) renderHighlights();
@@ -504,6 +505,7 @@
   // ---------- note (autosaves) ----------
 
   let savedNote = '';
+  let noteLegacyUrl = null; // note was saved under the old (query-less) key; saving moves it
   let noteTimer = null;
   let noteStatusTimer = null;
 
@@ -520,6 +522,7 @@
       ? notes.map(n => (typeof n === 'string' ? n : (n && n.content) || '')).filter(Boolean).join('\n\n')
       : ((notes && notes.content) || '');
     savedNote = content;
+    noteLegacyUrl = (response && response.legacyUrl) || null;
     els.notesInput.value = content;
   }
 
@@ -531,9 +534,10 @@
     if (content === savedNote.trim()) return;
     setNoteStatus('Saving…');
     const notes = content ? [{ id: 'n1', content, createdAt: new Date().toISOString() }] : [];
-    const r = await send({ action: 'saveNotes', url: pageUrl, notes, title: tab && tab.title });
+    const r = await send({ action: 'saveNotes', url: pageUrl, notes, title: tab && tab.title, fromLegacyUrl: noteLegacyUrl });
     if (r && r.ok) {
       savedNote = content;
+      noteLegacyUrl = null;
       setNoteStatus('Saved');
       noteStatusTimer = setTimeout(() => setNoteStatus(''), 1800);
     } else {

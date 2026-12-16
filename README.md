@@ -12,6 +12,7 @@ Highlight text on any webpage in different colours and take page-level notes. Da
 - **This page**: The popup lists the current page's highlights in reading order. Click one to scroll to it, or copy/remove it (with Undo).
 - **Page-level notes**: One note per page in the popup. It saves automatically as you type.
 - **Storage**: Data is stored in `chrome.storage.local` (browser) and can be synced to a Google Sheet (one spreadsheet per user, created on first sync).
+- **Which page is which**: A page is its address including the `?query` (so `item?id=1` and `item?id=2` are different pages). Tracking parameters such as `utm_*`, `fbclid` and `gclid` are ignored, as is the `#hash`, and Google searches are grouped by the search terms. Highlights saved by older versions without the query move to the right page automatically the first time their text is found on it.
 
 ## Installation
 

@@ -145,6 +145,14 @@ body {
   letter-spacing: 0.04em;
 }
 
+.shortcut-hint kbd.unset {
+  border-style: dashed;
+  border-bottom-width: 1px;
+  background: none;
+  color: var(--accent-text);
+  letter-spacing: 0;
+}
+
 .empty kbd {
   font-size: 11px;
 }
@@ -310,6 +318,7 @@ body {
 }
 
 .quote-text {
+  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -438,6 +447,7 @@ body {
 }
 
 .page-match {
+  overflow-wrap: anywhere;
   color: var(--ink-2);
   font: 12px/1.45 var(--font-read);
   display: -webkit-box;
@@ -484,6 +494,7 @@ body {
 }
 
 .note-preview {
+  overflow-wrap: anywhere;
   margin: 0;
   padding: 8px 10px;
   border-radius: var(--r-sm);

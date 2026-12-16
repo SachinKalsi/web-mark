@@ -1,4 +1,4 @@
-/* global normalizeUrl, isContentUrl, withStorageLock, getHighlightsForUrl, setHighlightsForUrl, getNotesForUrl,
+/* global normalizeUrl, legacyPageKey, isContentUrl, withStorageLock, getHighlightsForUrl, setHighlightsForUrl, getNotesForUrl,
    setNotesForUrl, getAllDataForSheets, migrateLegacyFileKeys, removeStorageForExcludedUrls, removeHighlightsWithNoText */
 
 importScripts('lib/url.js', 'lib/colors.js', 'lib/storage.js');
@@ -89,7 +89,33 @@ async function handleMessage(message, sender) {
   switch (message.action) {
     case 'getHighlights': {
       const highlights = await getHighlightsForUrl(message.url);
-      return { highlights };
+      const response = { highlights };
+      // Older versions keyed pages without their ?query. Offer those highlights to the page;
+      // the content script only keeps (and adopts) the ones whose text it finds.
+      const legacyUrl = legacyPageKey(message.url);
+      if (message.includeLegacy && legacyUrl !== normalizeUrl(message.url)) {
+        response.legacy = await getHighlightsForUrl(legacyUrl);
+        response.legacyUrl = legacyUrl;
+      }
+      return response;
+    }
+    case 'adoptHighlight': {
+      return withStorageLock(async () => {
+        if (!message.fromUrl || normalizeUrl(message.fromUrl) === normalizeUrl(message.url)) return { ok: false };
+        const from = await getHighlightsForUrl(message.fromUrl);
+        const h = from.find(x => x.id === message.highlightId);
+        if (!h) return { ok: false };
+        const a = message.anchor;
+        if (a && typeof a.startXPath === 'string' && typeof a.endXPath === 'string') {
+          Object.assign(h, { startXPath: a.startXPath, startOffset: Number(a.startOffset) || 0, endXPath: a.endXPath, endOffset: Number(a.endOffset) || 0 });
+        }
+        const to = await getHighlightsForUrl(message.url);
+        if (!to.some(x => x.id === h.id)) to.push(h);
+        await setHighlightsForUrl(message.url, to);
+        await setHighlightsForUrl(message.fromUrl, from.filter(x => x.id !== h.id));
+        await touchPageMeta(message.url, sender && sender.tab && sender.frameId === 0 ? sender.tab.title : '');
+        return { ok: true };
+      });
     }
     case 'saveHighlight': {
       if (!isContentUrl(message.url)) return { ok: true, skipped: true };
@@ -145,6 +171,12 @@ async function handleMessage(message, sender) {
     }
     case 'getNotes': {
       const notes = await getNotesForUrl(message.url);
+      const legacyUrl = legacyPageKey(message.url);
+      if (notes.length === 0 && legacyUrl !== normalizeUrl(message.url)) {
+        // A note saved before page keys included the ?query: show it here; saving moves it.
+        const old = await getNotesForUrl(legacyUrl);
+        if (old.length > 0) return { notes: old, legacyUrl };
+      }
       return { notes };
     }
     case 'saveNotes': {
@@ -152,6 +184,9 @@ async function handleMessage(message, sender) {
       return withStorageLock(async () => {
         await setNotesForUrl(message.url, Array.isArray(message.notes) ? message.notes : []);
         await touchPageMeta(message.url, message.title);
+        if (message.fromLegacyUrl && normalizeUrl(message.fromLegacyUrl) !== normalizeUrl(message.url)) {
+          await setNotesForUrl(message.fromLegacyUrl, []);
+        }
         return { ok: true };
       });
     }
