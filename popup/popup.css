@@ -250,12 +250,61 @@ body {
   text-wrap: balance;
 }
 
+.page-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
 .page-url {
+  flex: 1;
+  min-width: 0;
   color: var(--ink-3);
   font-size: 11.5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.page-sub .link-btn {
+  font-size: 11.5px;
+}
+
+/* This site is on the "highlighting off" list. */
+.site-off {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.site-off[hidden] {
+  display: none;
+}
+
+.site-off p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.site-off strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.btn-sm {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .group {

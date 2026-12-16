@@ -13,6 +13,7 @@ Highlight text on any webpage in different colours and take page-level notes. Da
   - **Secondary** (Accents & categories): Orange, Pink, Purple (Violet), Cyan.
 - **Library**: The popup's **Library** tab lists every page you've highlighted or annotated, newest first. Search across titles, URLs, highlight text and notes; open a page, or delete its data (with Undo).
 - **This page**: The popup lists the current page's highlights in reading order. Click one to scroll to it, or copy/remove it (with Undo).
+- **Off on search sites**: Highlighting is off by default on Google, Bing and DuckDuckGo, where you usually select text to copy it or refine a search. Turn any site off or back on from the popup, or edit the list in Options. Highlights you already made on those sites still show.
 - **Page-level notes**: One note per page in the popup. It saves automatically as you type.
 - **Storage**: Data is stored in `chrome.storage.local` (browser) and can be synced to a Google Sheet (one spreadsheet per user, created on first sync).
 - **Which page is which**: A page is its address including the `?query` (so `item?id=1` and `item?id=2` are different pages). Tracking parameters such as `utm_*`, `fbclid` and `gclid` are ignored, as is the `#hash`, and Google searches are grouped by the search terms. Highlights saved by older versions without the query move to the right page automatically the first time their text is found on it.
@@ -72,8 +73,9 @@ Google blocks unverified apps by default. For **personal use** (or a small numbe
 
 ## Usage
 
-- **Enable highlighting**: Use the switch at the top of the popup, or press **Cmd+Shift+L** (Mac) / **Ctrl+Shift+L** (Windows/Linux). The popup shows the current shortcut next to the tabs; click it to change it (Chrome may leave it unassigned if another extension already uses that key). A short toast on the page confirms each toggle. When it's on, the extension icon shows a green **ON** badge.
-- **Highlight**: With highlighting enabled, select text on a page; it is highlighted with the default colour. Change the colour in the popup before selecting if you want a different colour.
+- **Enable highlighting**: Use the switch at the top of the popup, or press **Cmd+Shift+L** (Mac) / **Ctrl+Shift+L** (Windows/Linux). The popup shows the current shortcut next to the tabs; click it to change it (Chrome may leave it unassigned if another extension already uses that key). A short toast on the page confirms each toggle. When it's on, the extension icon shows a green **ON** badge (hidden on sites where highlighting is off).
+- **Highlight**: With highlighting enabled, select text on a page; it is highlighted with the default colour. Change the colour in the popup before selecting if you want a different colour. Clicking text that's already selected or highlighted doesn't highlight it again.
+- **Turn a site off**: In the popup, click **Turn off for this site** under the page address; on a site that's off, the popup says so and offers **Turn on here**. The list (default: www.google.com, www.bing.com, duckduckgo.com) is in Options; an entry covers its subdomains, so `google.com` would also cover mail.google.com. An embedded frame follows the page it's shown on.
 - **Recolour, copy or remove a highlight**: Right‑click the highlighted text to open a small toolbar: pick a colour, copy the text, or remove it (an **Undo** toast appears). Run **Sync** afterwards so the sheet matches.
 - **Notes**: Click the extension icon and type in **Note**. It saves automatically.
 - **Sync**: Click **Sync** in the popup footer to upload all local highlights and notes. Until an OAuth client ID is configured, the footer shows **Set up**, which opens the setup steps in Options (including the extension ID you need). Only “content” URLs are synced; the following are excluded: sign‑in pages (e.g. accounts.google.com), Google Cloud Console, and Google Sheets pages (docs.google.com/spreadsheets/…). Click **Import from Google Sheets** to replace local data with the sheet (e.g. on a new device).
@@ -87,6 +89,7 @@ If you don’t see the icon, click the **puzzle piece** (Extensions) in the tool
 The Options page also shows the keyboard shortcut, whether local-file access is on, and the step-by-step Google Sheets setup with your extension ID. On the Options page you can set:
 
 - **Default highlight colour** – colour used when you highlight text.
+- **Sites where highlighting is off** – add a site (or paste a link to any page on it), remove one, or restore the default list.
 - **Spreadsheet** – paste the spreadsheet link or ID to use that file for Sync/Import (missing tabs are created). Leave blank to let the extension create a new spreadsheet on first sync.
 - **Sheet name for highlights** / **Sheet name for notes** – tab names inside the spreadsheet (defaults: “Highlights” and “PageNotes”).
 

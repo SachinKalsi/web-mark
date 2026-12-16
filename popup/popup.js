@@ -1,6 +1,7 @@
 /* global normalizeUrl, isContentUrl */
 (function () {
   const Colors = window.WebMarkColors;
+  const Sites = window.WebMarkSites;
   const icon = window.WebMarkIcons.icon;
   const $ = id => document.getElementById(id);
 
@@ -18,6 +19,10 @@
     pageTitle: $('pageTitle'),
     pageUrl: $('pageUrl'),
     pageWarning: $('pageWarning'),
+    siteOff: $('siteOff'),
+    siteNotice: $('siteNotice'),
+    siteNoticeText: $('siteNoticeText'),
+    siteOn: $('siteOn'),
     swatches: $('swatches'),
     colorMeaning: $('colorMeaning'),
     highlightsGroup: $('highlightsGroup'),
@@ -197,6 +202,13 @@
   let enabled = false;
   let currentColor = 'yellow';
   let highlights = [];
+  let site = ''; // host of the tab's page ('' for files and browser pages)
+  let offSites = Sites.offSitesFrom(undefined);
+
+  /** The "highlighting off" entry covering this tab's site, or ''. */
+  function siteOffEntry() {
+    return site ? Sites.offSiteFor(site, offSites) : '';
+  }
 
   function getCurrentTab() {
     return chrome.tabs.query({ active: true, currentWindow: true }).then(tabs => tabs[0] || null);
@@ -241,6 +253,11 @@
     if (area === 'local' && changes.highlightingEnabled) {
       enabled = changes.highlightingEnabled.newValue === true;
       renderSwitch();
+      if (!highlights.length) renderHighlights();
+    }
+    if (area === 'local' && changes.disabledSites) {
+      offSites = Sites.offSitesFrom(changes.disabledSites.newValue);
+      renderSite();
       if (!highlights.length) renderHighlights();
     }
   });
@@ -345,10 +362,43 @@
     els.pageWarning.hidden = false;
   }
 
+  // ---------- sites where highlighting is off ----------
+
+  function renderSite() {
+    const entry = siteOffEntry();
+    els.siteOff.hidden = !site || !canStore || !!entry;
+    els.siteNotice.hidden = !entry || !canStore;
+    els.siteNoticeText.textContent = '';
+    if (entry) {
+      els.siteNoticeText.append(document.createTextNode('Highlighting is off on '), el('strong', null, entry),
+        document.createTextNode('. Selecting text here won’t highlight it.'));
+    }
+  }
+
+  function saveOffSites(next) {
+    offSites = next;
+    renderSite();
+    renderHighlights();
+    chrome.storage.local.set({ disabledSites: next });
+  }
+
+  els.siteOff.addEventListener('click', () => {
+    if (!site || siteOffEntry()) return;
+    saveOffSites(offSites.concat(site));
+    els.siteOn.focus();
+  });
+
+  els.siteOn.addEventListener('click', () => {
+    // Drop every entry covering this site (it may be a parent domain such as google.com).
+    saveOffSites(offSites.filter(s => !Sites.offSiteFor(site, [s])));
+    els.siteOff.focus();
+  });
+
   async function loadPage() {
     tab = await getCurrentTab();
     const url = tab && tab.url;
     pageUrl = url ? normalizeUrl(url) : null;
+    site = Sites.siteOfUrl(url);
     els.pageTitle.textContent = oneLine(tab && tab.title) || fallbackTitle(url) || 'No page';
     els.pageUrl.textContent = prettyUrl(url);
     els.pageUrl.title = url || '';
@@ -356,6 +406,7 @@
     const support = pageSupport(url);
     canStore = support.ok;
     showWarning(support.warning);
+    renderSite();
     if (support.ok && /^file:/i.test(url)) {
       chrome.extension.isAllowedFileSchemeAccess(allowed => {
         if (!allowed) {
@@ -427,7 +478,9 @@
     els.highlightEmpty.hidden = highlights.length > 0;
     if (!highlights.length) {
       els.highlightEmpty.textContent = '';
-      if (!enabled) {
+      if (siteOffEntry()) {
+        els.highlightEmpty.append(el('p', null, 'No highlights on this page.'));
+      } else if (!enabled) {
         const p = el('p');
         p.append(el('strong', null, 'Highlighting is off.'), document.createTextNode(' Turn it on'));
         if (shortcut) p.append(document.createTextNode(' (or press '), el('kbd', null, shortcut), document.createTextNode(')'));
@@ -818,9 +871,10 @@
 
   // ---------- initial load ----------
 
-  chrome.storage.local.get(['highlightingEnabled', 'selectedColor'], result => {
+  chrome.storage.local.get(['highlightingEnabled', 'selectedColor', 'disabledSites'], result => {
     enabled = result.highlightingEnabled === true;
     currentColor = Colors.isValid(result.selectedColor) ? result.selectedColor : 'yellow';
+    offSites = Sites.offSitesFrom(result.disabledSites);
     renderSwitch();
     renderColor();
     loadPage();

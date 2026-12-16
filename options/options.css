@@ -102,6 +102,78 @@ h2 {
   justify-content: flex-end;
 }
 
+/* A setting whose control needs the full width (a list), stacked under its text. */
+.row-stack {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 12px;
+}
+
+.row-stack .row-desc {
+  max-width: 62ch;
+}
+
+.site-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 2px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.chip-x {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+
+.chip-x:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.site-empty {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.add-site {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 420px);
+}
+
+.add-site .input {
+  flex: 1;
+  min-width: 0;
+}
+
+#resetSites {
+  font-size: 12.5px;
+}
+
 .meaning {
   min-width: 110px;
   color: var(--ink-2);

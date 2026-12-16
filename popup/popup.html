@@ -36,7 +36,15 @@
       <section id="panel-page" role="tabpanel" aria-labelledby="tab-page" class="panel">
         <div class="page-head">
           <div class="page-title" id="pageTitle">&nbsp;</div>
-          <div class="page-url" id="pageUrl">&nbsp;</div>
+          <div class="page-sub">
+            <div class="page-url" id="pageUrl">&nbsp;</div>
+            <button type="button" class="link-btn" id="siteOff" hidden>Turn off for this site</button>
+          </div>
+        </div>
+
+        <div class="site-off" id="siteNotice" hidden>
+          <p id="siteNoticeText"></p>
+          <button type="button" class="btn btn-quiet btn-sm" id="siteOn">Turn on here</button>
         </div>
 
         <p id="pageWarning" class="notice" hidden></p>

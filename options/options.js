@@ -106,6 +106,88 @@
   $('changeShortcut').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
   $('openDetails').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/?id=' + chrome.runtime.id }));
 
+  // ---------- sites where highlighting is off ----------
+
+  const Sites = window.WebMarkSites;
+  const siteList = $('offSiteList');
+  const addSiteInput = $('addSite');
+  const addSiteError = $('addSiteError');
+  const resetSites = $('resetSites');
+  let offSites = [];
+
+  function renderOffSites() {
+    siteList.textContent = '';
+    if (!offSites.length) {
+      const li = document.createElement('li');
+      li.className = 'site-empty';
+      li.textContent = 'None. Selecting text highlights it on every site.';
+      siteList.appendChild(li);
+    }
+    offSites.forEach((site, i) => {
+      const li = document.createElement('li');
+      li.className = 'site-chip';
+      const name = document.createElement('span');
+      name.textContent = site;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'chip-x';
+      remove.innerHTML = icon('close', 13);
+      remove.setAttribute('aria-label', 'Turn highlighting back on for ' + site);
+      remove.title = 'Turn highlighting back on here';
+      remove.addEventListener('click', () => {
+        saveOffSites(offSites.filter(s => s !== site));
+        // Keep keyboard focus in the list: the chip that took this one's place, else the input.
+        const next = siteList.querySelectorAll('.chip-x')[Math.min(i, offSites.length - 1)];
+        (next || addSiteInput).focus();
+      });
+      li.append(name, remove);
+      siteList.appendChild(li);
+    });
+    const defaults = Sites.DEFAULT_OFF_SITES;
+    resetSites.hidden = offSites.length === defaults.length && defaults.every(s => offSites.includes(s));
+  }
+
+  function saveOffSites(next) {
+    offSites = next;
+    renderOffSites();
+    chrome.storage.local.set({ disabledSites: next });
+  }
+
+  $('addSiteForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const raw = addSiteInput.value.trim();
+    if (!raw) return;
+    const site = Sites.siteFromInput(raw);
+    if (!site) {
+      showError(addSiteError, addSiteInput, 'That doesn’t look like a site. Enter one such as example.com, or paste a link to a page on it.');
+      return;
+    }
+    const covered = Sites.offSiteFor(site, offSites);
+    if (covered) {
+      showError(addSiteError, addSiteInput, covered === site ? site + ' is already on the list.' : site + ' is already covered by ' + covered + '.');
+      return;
+    }
+    showError(addSiteError, addSiteInput, '');
+    addSiteInput.value = '';
+    saveOffSites(offSites.concat(site));
+  });
+  addSiteInput.addEventListener('input', () => {
+    if (!addSiteError.hidden) showError(addSiteError, addSiteInput, '');
+  });
+  resetSites.addEventListener('click', () => {
+    saveOffSites(Sites.DEFAULT_OFF_SITES.slice());
+    addSiteInput.focus();
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.disabledSites) {
+      // Changed elsewhere (e.g. the popup). Our own saves are already shown; re-rendering would drop focus.
+      const next = Sites.offSitesFrom(changes.disabledSites.newValue);
+      if (next.join('\n') === offSites.join('\n')) return;
+      offSites = next;
+      renderOffSites();
+    }
+  });
+
   chrome.extension.isAllowedFileSchemeAccess(allowed => {
     setPill($('fileAccessPill'), allowed ? 'Allowed' : 'Off', allowed ? 'good' : 'warn');
     $('fileAccessDesc').textContent = allowed
@@ -241,6 +323,8 @@
   chrome.storage.local.get(null, all => {
     currentColor = Colors.isValid(all.selectedColor) ? all.selectedColor : 'yellow';
     renderColor();
+    offSites = Sites.offSitesFrom(all.disabledSites);
+    renderOffSites();
     spreadsheetInput.value = all.sheetsSpreadsheetId || '';
     renderSpreadsheetLink(all.sheetsSpreadsheetId || '');
     highlightsSheetInput.value = all.sheetsHighlightsName || 'Highlights';

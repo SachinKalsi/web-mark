@@ -7,6 +7,7 @@
 (function () {
   const Anchor = window.WebsiteHighlighterXPath;
   const Colors = window.WebMarkColors;
+  const Sites = window.WebMarkSites;
   const icon = window.WebMarkIcons.icon;
   const HIGHLIGHT_CLASS_PREFIX = 'wh-highlight wh-highlight-';
   const UI_HOST_ID = 'wh-ui-host';
@@ -63,27 +64,51 @@
 
   function getSettings() {
     return new Promise(resolve => {
-      const fallback = { enabled: false, color: 'yellow' };
+      const fallback = { enabled: false, color: 'yellow', offSite: '' };
       if (!extensionAlive()) {
         teardown();
         resolve(fallback);
         return;
       }
       try {
-        chrome.storage.local.get(['highlightingEnabled', 'selectedColor'], result => {
+        chrome.storage.local.get(['highlightingEnabled', 'selectedColor', 'disabledSites'], result => {
           if (chrome.runtime.lastError || !result) {
             resolve(fallback);
             return;
           }
           resolve({
             enabled: result.highlightingEnabled === true,
-            color: Colors.isValid(result.selectedColor) ? result.selectedColor : 'yellow'
+            color: Colors.isValid(result.selectedColor) ? result.selectedColor : 'yellow',
+            offSite: offSiteHere(Sites.offSitesFrom(result.disabledSites))
           });
         });
       } catch (e) {
         resolve(fallback);
       }
     });
+  }
+
+  /**
+   * The entry of the "highlighting off" list that covers this document, or ''. An embedded
+   * frame also follows the page it's shown in (location.ancestorOrigins ends with the top page).
+   */
+  function offSiteHere(sites) {
+    const hosts = [Sites.siteOfUrl(window.location.href)];
+    const ancestors = window.location.ancestorOrigins;
+    if (ancestors && ancestors.length) hosts.push(Sites.siteOfUrl(ancestors[ancestors.length - 1]));
+    for (const host of hosts) {
+      const hit = Sites.offSiteFor(host, sites);
+      if (hit) return hit;
+    }
+    return '';
+  }
+
+  /** Last known state for this page, for the on-page confirmation and the toolbar badge. */
+  let offSite = '';
+
+  /** Tell the toolbar (top frame only) whether highlighting is off on this tab's site. */
+  function reportSiteState() {
+    if (window === window.top) send({ action: 'siteState', off: !!offSite });
   }
 
   function pageKey() {
@@ -275,7 +300,7 @@
     // Clicking inside an existing selection: Chrome only clears it after this event, so it still looks selected here.
     if (before && sameRange(before, range)) return;
     getSettings().then(settings => {
-      if (settings.enabled) highlightRange(range, settings.color);
+      if (settings.enabled && !settings.offSite) highlightRange(range, settings.color);
     });
   }
 
@@ -394,8 +419,18 @@
   function onStorageChanged(changes, area) {
     if (area !== 'local' || !extensionAlive()) return;
     // Confirm the keyboard shortcut / popup switch on the page itself (once per tab: top frame only).
-    if (changes.highlightingEnabled && window === window.top && document.visibilityState === 'visible') {
-      toast(changes.highlightingEnabled.newValue === true ? 'Highlighting on: select text to highlight it' : 'Highlighting off');
+    const confirmHere = window === window.top && document.visibilityState === 'visible';
+    if (changes.disabledSites) {
+      const before = offSite;
+      offSite = offSiteHere(Sites.offSitesFrom(changes.disabledSites.newValue));
+      if (!before !== !offSite) {
+        reportSiteState();
+        if (confirmHere) toast(offSite ? 'Highlighting off on this site' : 'Highlighting on for this site');
+      }
+    }
+    if (changes.highlightingEnabled && confirmHere) {
+      const on = changes.highlightingEnabled.newValue === true;
+      toast(!on ? 'Highlighting off' : offSite ? 'Highlighting on, except on this site' : 'Highlighting on: select text to highlight it');
     }
     const change = changes['highlights_' + pageKey()];
     if (!change) return;
@@ -746,4 +781,8 @@
   } else {
     loadAndRestore();
   }
+  getSettings().then(settings => {
+    offSite = settings.offSite;
+    reportSiteState();
+  });
 })();

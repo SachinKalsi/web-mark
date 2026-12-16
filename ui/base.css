@@ -178,6 +178,30 @@ textarea {
   animation: wm-spin 0.9s linear infinite;
 }
 
+/* Quiet text action (underlined, no box). */
+.link-btn {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 2px;
+  cursor: pointer;
+  transition: color var(--dur) var(--ease-out), text-decoration-color var(--dur) var(--ease-out);
+}
+
+.link-btn:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
+.link-btn[hidden] {
+  display: none;
+}
+
 .icon-btn {
   display: inline-grid;
   place-items: center;

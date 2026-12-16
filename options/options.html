@@ -33,12 +33,28 @@
       <div class="row">
         <div class="row-text">
           <span class="row-label">Keyboard shortcut</span>
-          <p class="row-desc">Turns highlighting on or off. When it’s on, the toolbar icon shows <span class="badge-sample">ON</span>.</p>
+          <p class="row-desc">Turns highlighting on or off. When it’s on, the toolbar icon shows <span class="badge-sample">ON</span> (not on sites where highlighting is off).</p>
         </div>
         <div class="row-control">
           <span id="shortcut" class="shortcut"></span>
           <button type="button" class="btn btn-quiet" id="changeShortcut">Change…</button>
         </div>
+      </div>
+
+      <div class="row row-stack">
+        <div class="row-text">
+          <span class="row-label" id="offSitesLabel">Sites where highlighting is off</span>
+          <p class="row-desc">Selecting text on these sites doesn’t highlight it; highlights you already made there still show. A site includes its subdomains. You can also turn a site off from the popup.</p>
+        </div>
+        <ul class="site-list" id="offSiteList" aria-labelledby="offSitesLabel"></ul>
+        <form class="add-site" id="addSiteForm" novalidate>
+          <div class="input-with-action">
+            <input type="text" id="addSite" class="input" placeholder="example.com, or paste a link" aria-label="Site to turn highlighting off on" aria-describedby="addSiteError" spellcheck="false" autocomplete="off">
+            <button type="submit" class="btn btn-quiet">Add</button>
+          </div>
+          <p class="field-error" id="addSiteError" hidden></p>
+        </form>
+        <button type="button" class="link-btn" id="resetSites" hidden>Restore the default list (Google, Bing, DuckDuckGo)</button>
       </div>
 
       <div class="row">
@@ -111,6 +127,7 @@
       <p class="section-desc" id="dataSummary">Counting…</p>
     </section>
   </main>
+  <script src="../lib/url.js"></script>
   <script src="../lib/colors.js"></script>
   <script src="../lib/icons.js"></script>
   <script src="options.js"></script>

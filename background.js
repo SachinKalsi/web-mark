@@ -169,6 +169,18 @@ async function handleMessage(message, sender) {
       await chrome.storage.local.set({ highlightingEnabled: message.enabled === true });
       return { ok: true };
     }
+    case 'siteState': {
+      // A page on a site where highlighting is off: hide the ON badge for that tab only.
+      // null clears the tab's own text so it follows the global badge again.
+      const tabId = sender && sender.tab && sender.frameId === 0 ? sender.tab.id : null;
+      if (tabId == null) return { ok: false };
+      try {
+        await chrome.action.setBadgeText({ tabId, text: message.off ? '' : null });
+      } catch (e) {
+        return { ok: false };
+      }
+      return { ok: true };
+    }
     case 'getNotes': {
       const notes = await getNotesForUrl(message.url);
       const legacyUrl = legacyPageKey(message.url);
