@@ -11,6 +11,7 @@
     openOptions: $('openOptions'),
     tabPage: $('tab-page'),
     tabLibrary: $('tab-library'),
+    shortcutHint: $('shortcutHint'),
     panelPage: $('panel-page'),
     panelLibrary: $('panel-library'),
     libraryCount: $('libraryCount'),
@@ -62,14 +63,15 @@
     });
   }
 
-  function sendTab(tabId, message) {
+  function sendTab(tabId, message, frameId) {
     return new Promise(resolve => {
       if (!tabId) {
         resolve(null);
         return;
       }
       try {
-        chrome.tabs.sendMessage(tabId, message, response => {
+        const opts = typeof frameId === 'number' ? { frameId } : {};
+        chrome.tabs.sendMessage(tabId, message, opts, response => {
           void chrome.runtime.lastError; // no content script on this tab
           resolve(response || null);
         });
@@ -214,10 +216,32 @@
     send({ action: 'setHighlightingEnabled', enabled });
   });
 
+  // The toggle's keyboard shortcut, shown next to the tabs (click to change it in Chrome).
+  let shortcut = '';
   chrome.commands.getAll(commands => {
     const cmd = (commands || []).find(c => c.name === 'toggle-highlighting');
-    const shortcut = cmd && cmd.shortcut;
-    els.switchWrap.title = shortcut ? 'Toggle highlighting (' + shortcut + ')' : 'Toggle highlighting';
+    shortcut = (cmd && cmd.shortcut) || '';
+    els.switchWrap.title = shortcut ? 'Turn highlighting on or off (' + shortcut + ')' : 'Turn highlighting on or off';
+    els.shortcutHint.textContent = '';
+    if (shortcut) {
+      els.shortcutHint.append(el('span', null, 'On/off'), el('kbd', null, shortcut));
+      els.shortcutHint.title = 'Keyboard shortcut for highlighting on/off. Click to change it.';
+    } else {
+      els.shortcutHint.textContent = 'Set a shortcut';
+      els.shortcutHint.title = 'Pick a keyboard shortcut to turn highlighting on or off';
+    }
+    els.shortcutHint.hidden = false;
+    if (!highlights.length) renderHighlights();
+  });
+  els.shortcutHint.addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+
+  // Keep the switch in step when the shortcut is used while the popup is open.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.highlightingEnabled) {
+      enabled = changes.highlightingEnabled.newValue === true;
+      renderSwitch();
+      if (!highlights.length) renderHighlights();
+    }
   });
 
   els.openOptions.addEventListener('click', () => chrome.runtime.openOptionsPage());
@@ -348,17 +372,51 @@
     await Promise.all([loadHighlights(), loadNotes()]);
   }
 
+  /**
+   * Every document in the tab that can hold highlights: the page itself plus embedded frames
+   * (e.g. a Hugging Face Space or an embedded article). Each is stored under its own URL.
+   */
+  let frames = [];
+  async function loadFrames() {
+    const fallback = [{ frameId: 0, key: pageUrl }];
+    if (!tab || !tab.id) return fallback;
+    try {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        func: () => location.href
+      });
+      const seen = new Set();
+      const list = [];
+      results.sort((a, b) => a.frameId - b.frameId).forEach(r => {
+        if (!r || !r.result || !isContentUrl(r.result)) return;
+        const key = normalizeUrl(r.result);
+        if (seen.has(key)) return;
+        seen.add(key);
+        list.push({ frameId: r.frameId, key });
+      });
+      return list.length ? list : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
   async function loadHighlights() {
-    const response = await send({ action: 'getHighlights', url: pageUrl });
-    highlights = (response && response.highlights) || [];
-    // Show them in reading order when the page can tell us.
-    const order = await sendTab(tab && tab.id, { action: 'getHighlightOrder' });
-    const ids = (order && order.ids) || [];
-    const pos = id => {
-      const i = ids.indexOf(id);
-      return i < 0 ? Infinity : i;
-    };
-    highlights.sort((a, b) => (pos(a.id) - pos(b.id)) || String(a.createdAt).localeCompare(String(b.createdAt)));
+    frames = await loadFrames();
+    const lists = await Promise.all(frames.map(f => send({ action: 'getHighlights', url: f.key })));
+    // Reading order: page first, then each frame, each in document order when the page can tell us.
+    const orders = await Promise.all(frames.map(f => sendTab(tab && tab.id, { action: 'getHighlightOrder' }, f.frameId)));
+    const rank = new Map();
+    const merged = [];
+    frames.forEach((f, i) => {
+      const ids = (orders[i] && orders[i].ids) || [];
+      ((lists[i] && lists[i].highlights) || []).forEach(h => {
+        const at = ids.indexOf(h.id);
+        rank.set(h.id, i * 1e6 + (at < 0 ? 1e5 : at));
+        merged.push(Object.assign({}, h, { _frameId: f.frameId, _key: f.key }));
+      });
+    });
+    merged.sort((a, b) => (rank.get(a.id) - rank.get(b.id)) || String(a.createdAt).localeCompare(String(b.createdAt)));
+    highlights = merged;
     renderHighlights();
   }
 
@@ -370,7 +428,9 @@
       els.highlightEmpty.textContent = '';
       if (!enabled) {
         const p = el('p');
-        p.append(el('strong', null, 'Highlighting is off.'), document.createTextNode(' Turn it on, then select text on the page.'));
+        p.append(el('strong', null, 'Highlighting is off.'), document.createTextNode(' Turn it on'));
+        if (shortcut) p.append(document.createTextNode(' (or press '), el('kbd', null, shortcut), document.createTextNode(')'));
+        p.append(document.createTextNode(', then select text on the page.'));
         const btn = el('button', 'btn btn-quiet', 'Turn on highlighting');
         btn.type = 'button';
         btn.addEventListener('click', () => {
@@ -399,7 +459,7 @@
     text.appendChild(markFor(h.color, oneLine(h.text) || '(no text)'));
     body.appendChild(text);
     body.addEventListener('click', async () => {
-      const r = await sendTab(tab && tab.id, { action: 'scrollToHighlight', id: h.id });
+      const r = await sendTab(tab && tab.id, { action: 'scrollToHighlight', id: h.id }, h._frameId);
       if (!r || !r.ok) snackbar('Not found on the page. It may have changed since you marked it.');
     });
 
@@ -418,7 +478,7 @@
     delBtn.setAttribute('aria-label', 'Remove highlight');
     delBtn.innerHTML = icon('trash', 15);
     delBtn.addEventListener('click', async () => {
-      const url = pageUrl;
+      const url = h._key || pageUrl;
       const r = await send({ action: 'removeHighlight', url, highlightId: h.id });
       if (!r || !r.ok) {
         snackbar('Couldn’t remove that highlight.');
@@ -515,6 +575,7 @@
       } else if (key.startsWith('meta_') && value) {
         const p = entry(key.slice('meta_'.length));
         p.title = value.title || '';
+        p.openUrl = value.openUrl || '';
         p.updated = later(p.updated, value.updatedAt);
       }
     }
@@ -579,7 +640,8 @@
 
     const main = el('span', 'page-main');
     main.appendChild(el('span', 'page-name', oneLine(page.title) || fallbackTitle(page.url)));
-    const bits = [prettyUrl(page.url).split('/')[0] || 'Local file'];
+    const shownUrl = page.openUrl || page.url;
+    const bits = [prettyUrl(shownUrl).split('/')[0] || 'Local file'];
     if (/^file:/i.test(page.url)) bits[0] = 'Local file';
     if (page.highlights.length) bits.push(plural(page.highlights.length, 'highlight', 'highlights'));
     if (page.note.trim()) bits.push('note');
@@ -656,7 +718,7 @@
     const open = el('button', 'btn btn-quiet');
     open.type = 'button';
     open.innerHTML = icon('external', 14) + 'Open page';
-    open.addEventListener('click', () => chrome.tabs.create({ url: page.url }));
+    open.addEventListener('click', () => chrome.tabs.create({ url: page.openUrl || page.url }));
     actions.append(del, open);
     detail.appendChild(actions);
   }
@@ -746,7 +808,8 @@
   // Keep the list in step if highlights change while the popup is open.
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' || !pageUrl) return;
-    if (changes['highlights_' + pageUrl] && canStore) loadHighlights();
+    const keys = frames.length ? frames.map(f => f.key) : [pageUrl];
+    if (canStore && keys.some(k => changes['highlights_' + k])) loadHighlights();
   });
 
   // ---------- initial load ----------

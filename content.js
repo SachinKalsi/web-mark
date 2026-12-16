@@ -340,6 +340,10 @@
 
   function onStorageChanged(changes, area) {
     if (area !== 'local' || !extensionAlive()) return;
+    // Confirm the keyboard shortcut / popup switch on the page itself (once per tab: top frame only).
+    if (changes.highlightingEnabled && window === window.top && document.visibilityState === 'visible') {
+      toast(changes.highlightingEnabled.newValue === true ? 'Highlighting on: select text to highlight it' : 'Highlighting off');
+    }
     const change = changes['highlights_' + pageKey()];
     if (!change) return;
     reconcile(Array.isArray(change.newValue) ? change.newValue : []);

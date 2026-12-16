@@ -60,8 +60,9 @@ async function injectIntoOpenTabs() {
   for (const tab of tabs) {
     if (!tab.id || tab.discarded) continue;
     try {
-      if (cs.css && cs.css.length) await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: cs.css });
-      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: cs.js });
+      const target = { tabId: tab.id, allFrames: !!cs.all_frames };
+      if (cs.css && cs.css.length) await chrome.scripting.insertCSS({ target, files: cs.css });
+      await chrome.scripting.executeScript({ target, files: cs.js });
     } catch (e) {
       // Not scriptable (Chrome Web Store, PDF viewer, file:// without file access, ...).
     }
@@ -77,13 +78,13 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message.action !== 'string') return false;
-  handleMessage(message)
+  handleMessage(message, sender)
     .then(sendResponse)
     .catch(err => sendResponse({ error: String((err && err.message) || err) }));
   return true;
 });
 
-async function handleMessage(message) {
+async function handleMessage(message, sender) {
   await ready;
   switch (message.action) {
     case 'getHighlights': {
@@ -100,7 +101,10 @@ async function handleMessage(message) {
         if (idx >= 0) highlights[idx] = highlight;
         else highlights.push(highlight);
         await setHighlightsForUrl(message.url, highlights);
-        await touchPageMeta(message.url, message.title);
+        // Inside an embedded frame, label the Library entry with the tab the user is reading.
+        const inFrame = sender && sender.tab && sender.frameId > 0;
+        await touchPageMeta(message.url, inFrame ? (sender.tab.title || message.title) : message.title,
+          inFrame ? sender.tab.url : null);
         return { ok: true };
       });
     }

@@ -22,11 +22,14 @@
       <button type="button" class="icon-btn" id="openOptions" aria-label="Settings" title="Settings"></button>
     </header>
 
-    <div class="tabs" role="tablist" aria-label="View">
-      <button type="button" role="tab" id="tab-page" aria-selected="true" aria-controls="panel-page">This page</button>
-      <button type="button" role="tab" id="tab-library" aria-selected="false" aria-controls="panel-library" tabindex="-1">
-        Library <span class="tab-count" id="libraryCount"></span>
-      </button>
+    <div class="tabbar">
+      <div class="tabs" role="tablist" aria-label="View">
+        <button type="button" role="tab" id="tab-page" aria-selected="true" aria-controls="panel-page">This page</button>
+        <button type="button" role="tab" id="tab-library" aria-selected="false" aria-controls="panel-library" tabindex="-1">
+          Library <span class="tab-count" id="libraryCount"></span>
+        </button>
+      </div>
+      <button type="button" class="shortcut-hint" id="shortcutHint" hidden></button>
     </div>
 
     <main class="scroll" id="scroll">

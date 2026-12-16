@@ -4,7 +4,7 @@ Highlight text on any webpage in different colours and take page-level notes. Da
 
 ## Features
 
-- **Highlight text**: Select text on any webpage or local document (`file://`); it is highlighted with the currently chosen colour. Highlights persist when you revisit the page.
+- **Highlight text**: Select text on any webpage or local document (`file://`); it is highlighted with the currently chosen colour. Highlights persist when you revisit the page. This also works inside embedded frames, e.g. articles on Hugging Face Spaces (those highlights are stored under the frame's URL and listed with the page in the popup).
 - **Primary & Secondary colour palettes**:
   - **Primary** (High priority & important): Red (critical / alerts), Yellow, Green, Blue.
   - **Secondary** (Accents & categories): Orange, Pink, Purple (Violet), Cyan.
@@ -68,7 +68,7 @@ Google blocks unverified apps by default. For **personal use** (or a small numbe
 
 ## Usage
 
-- **Enable highlighting**: In the popup, turn on **“Enable text highlighting”**, or press **Cmd+Shift+L** (Mac) / **Ctrl+Shift+L** (Windows/Linux) to toggle. When it is off, selecting text does not create or sync highlights. When on, the extension icon shows a green **ON** badge.
+- **Enable highlighting**: Use the switch at the top of the popup, or press **Cmd+Shift+L** (Mac) / **Ctrl+Shift+L** (Windows/Linux). The popup shows the current shortcut next to the tabs; click it to change it (Chrome may leave it unassigned if another extension already uses that key). A short toast on the page confirms each toggle. When it's on, the extension icon shows a green **ON** badge.
 - **Highlight**: With highlighting enabled, select text on a page; it is highlighted with the default colour. Change the colour in the popup before selecting if you want a different colour.
 - **Recolour, copy or remove a highlight**: Right‑click the highlighted text to open a small toolbar: pick a colour, copy the text, or remove it (an **Undo** toast appears). Run **Sync** afterwards so the sheet matches.
 - **Notes**: Click the extension icon and type in **Note**. It saves automatically.
