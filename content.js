@@ -121,12 +121,8 @@
 
   // ---------- wrapping ----------
 
-  /**
-   * Wrap every text segment inside `range` in its own <span> (all sharing one highlight id).
-   * Unlike surroundContents/extractContents this never moves or clones elements, so a
-   * selection spanning several paragraphs, list items or links leaves the page intact.
-   */
-  function wrapRange(range, color, id) {
+  /** The visible text pieces inside `range`: [{ node, start, end }] over its text nodes. */
+  function textSegments(range) {
     if (!range || range.collapsed) return [];
     const root = range.commonAncestorContainer;
     const segments = [];
@@ -149,6 +145,22 @@
         if (range.intersectsNode(node)) consider(node);
       }
     }
+    return segments;
+  }
+
+  /** True when every visible character of `range` already sits inside a highlight. */
+  function isAlreadyHighlighted(range) {
+    const pieces = textSegments(range).filter(seg => seg.node.data.slice(seg.start, seg.end).trim());
+    return pieces.length > 0 && pieces.every(seg => !!(seg.node.parentElement && seg.node.parentElement.closest('.wh-highlight')));
+  }
+
+  /**
+   * Wrap every text segment inside `range` in its own <span> (all sharing one highlight id).
+   * Unlike surroundContents/extractContents this never moves or clones elements, so a
+   * selection spanning several paragraphs, list items or links leaves the page intact.
+   */
+  function wrapRange(range, color, id) {
+    const segments = textSegments(range);
     const cls = HIGHLIGHT_CLASS_PREFIX + (Colors.isValid(color) ? color : 'yellow');
     const spans = [];
     for (const seg of segments) {
@@ -190,6 +202,8 @@
     if (!isContentUrl(window.location.href)) return false;
     if (isEditable(range.startContainer) || isEditable(range.endContainer)) return false;
     if (isInOwnUi(range.commonAncestorContainer)) return false;
+    // Selecting highlighted text (to copy it, say) must not stack a second highlight on it.
+    if (isAlreadyHighlighted(range)) return false;
     const text = Anchor.rangeText(range);
     if (!text.trim()) return false;
     const anchor = Anchor.serializeRange(range);
@@ -230,14 +244,36 @@
     return true;
   }
 
+  /** The selection as it was when the mouse went down; a mouseup that leaves it unchanged was only a click. */
+  let selectionAtMouseDown = null;
+
+  function sameRange(a, b) {
+    try {
+      return a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0;
+    } catch (e) {
+      return false; // different documents or shadow roots
+    }
+  }
+
+  function onMouseDown(e) {
+    if (e.button !== 0) return;
+    const sel = window.getSelection();
+    // Runs before the browser updates the selection for this press.
+    selectionAtMouseDown = sel && sel.rangeCount > 0 && !sel.isCollapsed ? sel.getRangeAt(0).cloneRange() : null;
+  }
+
   function onMouseUp(e) {
     if (e.button !== 0) return; // right/middle clicks must not create highlights
+    const before = selectionAtMouseDown;
+    selectionAtMouseDown = null;
     if (isInOwnUi(e.target)) return;
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
     // Capture the range now; the selection may change before the settings arrive.
     const range = sel.getRangeAt(0).cloneRange();
     if (range.collapsed) return;
+    // Clicking inside an existing selection: Chrome only clears it after this event, so it still looks selected here.
+    if (before && sameRange(before, range)) return;
     getSettings().then(settings => {
       if (settings.enabled) highlightRange(range, settings.color);
     });
@@ -691,6 +727,7 @@
     }
   }
 
+  listen(document, 'mousedown', onMouseDown, true);
   listen(document, 'mouseup', onMouseUp, false);
   listen(document, 'contextmenu', onContextMenu, true);
   listen(window, 'scroll', hideMenu, { capture: true, passive: true });
