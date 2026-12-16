@@ -99,8 +99,9 @@ The Options page also shows the keyboard shortcut, whether local-file access is 
 `manifest.json` holds your real OAuth client ID locally, while commits get the placeholder. A git clean/smudge filter does the swap. Set it up once per clone, from the repo folder:
 
 ```sh
-git config filter.oauth-client-id.clean  'sh scripts/git-oauth-filter.sh clean'
-git config filter.oauth-client-id.smudge 'sh scripts/git-oauth-filter.sh smudge'
+cp scripts/git-oauth-filter.sh .git/oauth-filter.sh   # inside .git so checking out old commits can't remove it
+git config filter.oauth-client-id.clean  'sh .git/oauth-filter.sh clean'
+git config filter.oauth-client-id.smudge 'sh .git/oauth-filter.sh smudge'
 git config webmark.oauthClientId 'YOUR-REAL-ID.apps.googleusercontent.com'
 ```
 
