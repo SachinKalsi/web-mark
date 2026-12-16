@@ -1,0 +1,336 @@
+/* Web Mark options page. Tokens and shared components come from ../ui/base.css. */
+
+body {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+}
+
+.masthead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 36px;
+}
+
+.masthead img {
+  border-radius: 9px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.lede {
+  margin: 2px 0 0;
+  color: var(--ink-3);
+  font-size: 13.5px;
+}
+
+.section {
+  padding: 24px 0 28px;
+  border-top: 1px solid var(--line);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+.section-head h2 {
+  margin: 0;
+}
+
+.section-desc {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  max-width: 62ch;
+}
+
+/* ---------- Setting rows ---------- */
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 16px 0;
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+
+.row-text {
+  min-width: 0;
+}
+
+.row-label {
+  display: block;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.row-desc {
+  margin: 2px 0 0;
+  color: var(--ink-3);
+  font-size: 13px;
+  max-width: 46ch;
+}
+
+.row-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.meaning {
+  min-width: 110px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+
+.shortcut {
+  display: inline-flex;
+  gap: 3px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.badge-sample {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #4caf50;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  vertical-align: 1px;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.status-pill:empty {
+  display: none;
+}
+
+.status-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+
+.status-pill.good {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.status-pill.good::before {
+  background: var(--accent);
+}
+
+.status-pill.warn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+
+.status-pill.warn::before {
+  background: oklch(0.7 0.15 75);
+}
+
+/* ---------- Setup steps ---------- */
+
+.steps {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  display: grid;
+  gap: 12px;
+}
+
+.steps li {
+  position: relative;
+  padding-left: 34px;
+  color: var(--ink-2);
+  counter-increment: step;
+  max-width: 62ch;
+}
+
+.steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.steps strong,
+.aside strong {
+  color: var(--ink);
+}
+
+a {
+  color: var(--accent-text);
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface);
+  font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--ink);
+}
+
+.copy-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.copy-field code {
+  padding: 4px 8px;
+  user-select: all;
+}
+
+.aside {
+  margin: 14px 0 0 34px;
+  color: var(--ink-3);
+  font-size: 13px;
+  max-width: 58ch;
+}
+
+/* ---------- Fields ---------- */
+
+.fields {
+  display: grid;
+  gap: 16px;
+  margin-top: 22px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.field-pair + .field-error {
+  margin-top: -8px;
+}
+
+.input-with-action {
+  display: flex;
+  gap: 8px;
+}
+
+.input-with-action .btn {
+  height: 32px;
+  text-decoration: none;
+}
+
+.input {
+  font-size: 13.5px;
+}
+
+.field-help {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
+.field-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+.saved {
+  color: var(--accent-text);
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out);
+}
+
+.saved.show {
+  opacity: 1;
+}
+
+@media (max-width: 560px) {
+  .row {
+    grid-template-columns: 1fr;
+  }
+
+  .row-control {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .field-pair {
+    grid-template-columns: 1fr;
+  }
+}
+
+.config-problem {
+  margin-top: 14px;
+  max-width: 62ch;
+  font-size: 13px;
+}

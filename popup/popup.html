@@ -1,51 +1,103 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Web Mark</title>
+  <link rel="stylesheet" href="../ui/base.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div class="popup">
-    <header>
-      <h1>Web Mark</h1>
+  <div class="app">
+    <header class="bar">
+      <div class="brand">
+        <img src="../icons/icon48.png" alt="" width="18" height="18">
+        <span>Web Mark</span>
+      </div>
+      <label class="switch" id="switchWrap">
+        <input type="checkbox" id="highlightingEnabled" role="switch" aria-describedby="switchHint">
+        <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+        <span class="switch-text" id="switchText">Highlighting off</span>
+      </label>
+      <span class="visually-hidden" id="switchHint">When on, selecting text on the page highlights it.</span>
+      <button type="button" class="icon-btn" id="openOptions" aria-label="Settings" title="Settings"></button>
     </header>
 
-    <section class="toggle-section">
-      <label class="toggle-label">
-        <input type="checkbox" id="highlightingEnabled" />
-        <span>Enable text highlighting</span>
-      </label>
-      <p class="toggle-hint">When off, selecting text will not create or sync highlights.</p>
-    </section>
+    <div class="tabs" role="tablist" aria-label="View">
+      <button type="button" role="tab" id="tab-page" aria-selected="true" aria-controls="panel-page">This page</button>
+      <button type="button" role="tab" id="tab-library" aria-selected="false" aria-controls="panel-library" tabindex="-1">
+        Library <span class="tab-count" id="libraryCount"></span>
+      </button>
+    </div>
 
-    <section class="color-picker">
-      <label>Highlight colour</label>
-      <div class="colors">
-        <button type="button" class="color yellow" data-color="yellow" title="Yellow"></button>
-        <button type="button" class="color green" data-color="green" title="Green"></button>
-        <button type="button" class="color blue" data-color="blue" title="Blue"></button>
-        <button type="button" class="color pink" data-color="pink" title="Pink"></button>
-        <button type="button" class="color orange" data-color="orange" title="Orange"></button>
-        <button type="button" class="color purple" data-color="purple" title="Purple"></button>
+    <main class="scroll" id="scroll">
+      <section id="panel-page" role="tabpanel" aria-labelledby="tab-page" class="panel">
+        <div class="page-head">
+          <div class="page-title" id="pageTitle">&nbsp;</div>
+          <div class="page-url" id="pageUrl">&nbsp;</div>
+        </div>
+
+        <p id="pageWarning" class="notice" hidden></p>
+
+        <div class="group">
+          <div class="group-head">
+            <span class="label" id="colorLabel">Colour</span>
+            <span class="hint" id="colorMeaning"></span>
+          </div>
+          <div class="swatches" id="swatches" role="radiogroup" aria-labelledby="colorLabel"></div>
+        </div>
+
+        <div class="group" id="highlightsGroup">
+          <div class="group-head">
+            <span class="label">Highlights</span>
+            <span class="hint" id="pageHighlightTotal"></span>
+          </div>
+          <ul class="quotes" id="highlightList"></ul>
+          <div class="empty" id="highlightEmpty" hidden></div>
+        </div>
+
+        <div class="group" id="notesGroup">
+          <div class="group-head">
+            <label class="label" for="notesInput">Note</label>
+            <span class="hint" id="notesStatus" aria-live="polite"></span>
+          </div>
+          <textarea id="notesInput" class="textarea note" rows="4" placeholder="Thoughts, questions, follow-ups…"></textarea>
+        </div>
+      </section>
+
+      <section id="panel-library" role="tabpanel" aria-labelledby="tab-library" class="panel" hidden>
+        <div class="search">
+          <span class="search-ico" id="searchIcon"></span>
+          <input type="search" id="librarySearch" class="input" placeholder="Search pages, highlights, notes" aria-label="Search library" autocomplete="off">
+        </div>
+        <ul class="pages" id="pageList"></ul>
+        <div class="empty" id="libraryEmpty" hidden></div>
+      </section>
+    </main>
+
+    <div class="snackbar" id="snackbar" role="status" hidden>
+      <span id="snackbarText"></span>
+      <button type="button" class="snackbar-action" id="snackbarAction" hidden></button>
+    </div>
+
+    <footer class="sync">
+      <div class="sync-row">
+        <div class="sync-info">
+          <span class="sync-title">Google Sheets</span>
+          <span class="sync-meta" id="syncMeta">&nbsp;</span>
+        </div>
+        <div class="sync-actions">
+          <a class="icon-btn" id="openSheet" href="#" target="_blank" rel="noopener" aria-label="Open spreadsheet" title="Open spreadsheet" hidden></a>
+          <button type="button" class="btn btn-quiet" id="importFromGoogle" title="Replace local data for pages in the sheet with the sheet’s copy">Import</button>
+          <button type="button" class="btn btn-primary" id="syncToGoogle" title="Upload all highlights and notes to the sheet"><span id="syncIcon"></span>Sync</button>
+          <button type="button" class="btn btn-primary" id="setupSync" hidden>Set up</button>
+        </div>
       </div>
-    </section>
-
-    <section class="notes">
-      <label>Notes for this page</label>
-      <textarea id="notesInput" rows="4" placeholder="Add notes for this page..."></textarea>
-      <button type="button" id="saveNotes">Save notes</button>
-      <span id="notesStatus" class="status"></span>
-    </section>
-
-    <section class="sync">
-      <button type="button" id="syncToGoogle">Sync to Google Sheets</button>
-      <button type="button" id="importFromGoogle">Import from Google Sheets</button>
-      <span id="syncStatus" class="status"></span>
-    </section>
-
-    <p class="hint">Turn on &quot;Enable text highlighting&quot; above, then select text on the page to highlight.</p>
+      <p id="syncStatus" class="sync-status" aria-live="polite"></p>
+    </footer>
   </div>
+  <script src="../lib/url.js"></script>
+  <script src="../lib/colors.js"></script>
+  <script src="../lib/icons.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

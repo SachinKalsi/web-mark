@@ -16,16 +16,29 @@
   ],
   "oauth2": {
     "client_id": "YOUR_CLIENT_ID.apps.googleusercontent.com",
-    "scopes": ["https://www.googleapis.com/auth/spreadsheets"]
+    "scopes": [
+      "https://www.googleapis.com/auth/spreadsheets"
+    ]
   },
   "background": {
     "service_worker": "background.js"
   },
   "content_scripts": [
     {
-      "matches": ["*://*/*", "file:///*"],
-      "js": ["lib/xpath.js", "content.js"],
-      "css": ["content.css"],
+      "matches": [
+        "*://*/*",
+        "file:///*"
+      ],
+      "js": [
+        "lib/url.js",
+        "lib/colors.js",
+        "lib/icons.js",
+        "lib/xpath.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
       "run_at": "document_idle"
     }
   ],
@@ -43,7 +56,8 @@
     "128": "icons/icon128.png"
   },
   "options_ui": {
-    "page": "options/options.html"
+    "page": "options/options.html",
+    "open_in_tab": true
   },
   "commands": {
     "toggle-highlighting": {

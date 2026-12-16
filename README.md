@@ -4,8 +4,13 @@ Highlight text on any webpage in different colours and take page-level notes. Da
 
 ## Features
 
-- **Highlight text**: Select text on any page; it is highlighted with the currently chosen colour. Highlights persist when you revisit the page.
-- **Page-level notes**: Click the extension icon to open the popup and view/edit notes for the current page.
+- **Highlight text**: Select text on any webpage or local document (`file://`); it is highlighted with the currently chosen colour. Highlights persist when you revisit the page.
+- **Primary & Secondary colour palettes**:
+  - **Primary** (High priority & important): Red (critical / alerts), Yellow, Green, Blue.
+  - **Secondary** (Accents & categories): Orange, Pink, Purple (Violet), Cyan.
+- **Library**: The popup's **Library** tab lists every page you've highlighted or annotated, newest first. Search across titles, URLs, highlight text and notes; open a page, or delete its data (with Undo).
+- **This page**: The popup lists the current page's highlights in reading order. Click one to scroll to it, or copy/remove it (with Undo).
+- **Page-level notes**: One note per page in the popup. It saves automatically as you type.
 - **Storage**: Data is stored in `chrome.storage.local` (browser) and can be synced to a Google Sheet (one spreadsheet per user, created on first sync).
 
 ## Installation
@@ -34,7 +39,7 @@ If you see **“Access blocked: chrome-extension has not completed the Google ve
    - In the OAuth client creation screen, paste that ID under “Application ID” (or similar, depending on UI).
 5. Copy the **Client ID** (looks like `123456789-xxx.apps.googleusercontent.com`).
 6. Edit **`manifest.json`**: find `oauth2` → `client_id` and replace `YOUR_CLIENT_ID.apps.googleusercontent.com` with your full Client ID.  
-   **Before pushing to GitHub**, change it back to `YOUR_CLIENT_ID.apps.googleusercontent.com` so you don’t commit your real ID.
+   You don't need to remove it before committing: see **Keeping your client ID out of git** below.
 
 After that, the first time you click **Sync to Google Sheets** in the popup, Chrome will ask you to sign in to Google and allow the extension to access spreadsheets. The extension will create a spreadsheet named “Web Mark” (or use an existing one if you set its ID in Options).
 
@@ -65,9 +70,9 @@ Google blocks unverified apps by default. For **personal use** (or a small numbe
 
 - **Enable highlighting**: In the popup, turn on **“Enable text highlighting”**, or press **Cmd+Shift+L** (Mac) / **Ctrl+Shift+L** (Windows/Linux) to toggle. When it is off, selecting text does not create or sync highlights. When on, the extension icon shows a green **ON** badge.
 - **Highlight**: With highlighting enabled, select text on a page; it is highlighted with the default colour. Change the colour in the popup before selecting if you want a different colour.
-- **Delete or change a highlight**: Right‑click the highlighted text → **Remove highlight** or **Change color** (pick a colour). After removing highlights, click **Sync to Google Sheets** so the sheet is updated (removed highlights disappear from the sheet).
-- **Notes**: Click the extension icon → edit “Notes for this page” → click **Save notes**.
-- **Sync**: Click **Sync to Google Sheets** to upload all local highlights and notes. Only “content” URLs are synced; the following are excluded: sign‑in pages (e.g. accounts.google.com), Google Cloud Console, and Google Sheets pages (docs.google.com/spreadsheets/…). Click **Import from Google Sheets** to replace local data with the sheet (e.g. on a new device).
+- **Recolour, copy or remove a highlight**: Right‑click the highlighted text to open a small toolbar: pick a colour, copy the text, or remove it (an **Undo** toast appears). Run **Sync** afterwards so the sheet matches.
+- **Notes**: Click the extension icon and type in **Note**. It saves automatically.
+- **Sync**: Click **Sync** in the popup footer to upload all local highlights and notes. Until an OAuth client ID is configured, the footer shows **Set up**, which opens the setup steps in Options (including the extension ID you need). Only “content” URLs are synced; the following are excluded: sign‑in pages (e.g. accounts.google.com), Google Cloud Console, and Google Sheets pages (docs.google.com/spreadsheets/…). Click **Import from Google Sheets** to replace local data with the sheet (e.g. on a new device).
 
 ## Options (where to set Google Spreadsheet ID, sheet names, default colour)
 
@@ -75,26 +80,43 @@ Google blocks unverified apps by default. For **personal use** (or a small numbe
 
 If you don’t see the icon, click the **puzzle piece** (Extensions) in the toolbar and pin **Web Mark** so its icon appears.
 
-On the Options page you can set:
+The Options page also shows the keyboard shortcut, whether local-file access is on, and the step-by-step Google Sheets setup with your extension ID. On the Options page you can set:
 
 - **Default highlight colour** – colour used when you highlight text.
-- **Google Spreadsheet ID** – paste the spreadsheet ID from your Google Sheet URL to use that file for Sync/Import. Leave blank to let the extension create a new spreadsheet on first sync.
+- **Spreadsheet** – paste the spreadsheet link or ID to use that file for Sync/Import (missing tabs are created). Leave blank to let the extension create a new spreadsheet on first sync.
 - **Sheet name for highlights** / **Sheet name for notes** – tab names inside the spreadsheet (defaults: “Highlights” and “PageNotes”).
 
 ## Where to set things
 
 | What you're setting | Where | What to do |
 |---------------------|--------|------------|
-| Google OAuth Client ID (for Sync/Import) | **`manifest.json`** | Edit `oauth2` → `client_id`; replace the placeholder with your Client ID. Before pushing to GitHub, change it back to the placeholder. |
+| Google OAuth Client ID (for Sync/Import) | **`manifest.json`** | Edit `oauth2` → `client_id`; replace the placeholder with your Client ID. A git filter keeps it out of commits (see below). |
 | Spreadsheet ID, sheet names, default colour | Extension **Options** (right‑click icon → Options) | Use the Options page; no file edit needed. |
+
+## Keeping your client ID out of git
+
+`manifest.json` holds your real OAuth client ID locally, while commits get the placeholder. A git clean/smudge filter does the swap. Set it up once per clone, from the repo folder:
+
+```sh
+git config filter.oauth-client-id.clean  'sh scripts/git-oauth-filter.sh clean'
+git config filter.oauth-client-id.smudge 'sh scripts/git-oauth-filter.sh smudge'
+git config webmark.oauthClientId 'YOUR-REAL-ID.apps.googleusercontent.com'
+```
+
+After that, edit `manifest.json` normally. `git add` stores the placeholder, and `git checkout` / `git pull` put your ID back. The ID itself lives only in `.git/config`, which is never pushed. (A Chrome Extension client ID only works for the extension ID it was created for, so it isn't a password, but keeping it out of a public repo is tidy.)
 
 ## File structure
 
-- `manifest.json` – Extension manifest. Edit `client_id` for Google Sheets; use placeholder before pushing to GitHub.
+- `manifest.json` – Extension manifest. Edit `client_id` for Google Sheets; the git filter commits the placeholder instead.
+- `scripts/git-oauth-filter.sh` + `.gitattributes` – Git filter that swaps your client ID for the placeholder on commit and back on checkout.
 - `background.js` – Service worker: storage, messaging, Google Sheets sync/import.
-- `content.js` / `content.css` – Content script: selection → highlight, restore on load.
-- `popup/` – Popup UI (colour picker, notes, sync buttons).
-- `options/` – Options page (default colour, optional Sheet ID).
-- `lib/xpath.js` – XPath helpers to persist and restore highlight positions.
+- `content.js` / `content.css` – Content script: selection → highlight, restore on load, right-click toolbar (rendered in a shadow root so page CSS can't affect it).
+- `popup/` – Popup UI (This page / Library tabs, colour picker, autosaving note, sync footer).
+- `options/` – Options page (default colour, shortcut, file access, Google Sheets setup).
+- `ui/base.css` – Shared design tokens and components for the popup and options page.
+- `lib/xpath.js` – Saves and restores highlight positions (element path + character offsets, verified against the saved text).
+- `lib/url.js` – URL normalisation shared by every part of the extension.
+- `lib/colors.js` / `lib/icons.js` – The highlight palette and icon set, shared by every surface.
 - `lib/storage.js` – Storage helpers (used by background).
+- `PRODUCT.md` – Design brief: who the extension is for and the principles behind the UI.
 - `icons/` – Extension icons (replace with your own if desired).

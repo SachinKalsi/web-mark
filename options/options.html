@@ -1,48 +1,118 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Web Mark – Options</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 16px; max-width: 480px; }
-    h1 { font-size: 18px; margin-bottom: 16px; }
-    .field { margin-bottom: 14px; }
-    label { display: block; font-weight: 500; margin-bottom: 4px; }
-    input[type="text"] { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
-    .colors { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-    .colors button { width: 32px; height: 32px; border: 2px solid transparent; border-radius: 4px; cursor: pointer; padding: 0; }
-    .colors button.active { border-color: #111; }
-    .colors .yellow { background-color: rgba(255, 235, 59, 0.9); }
-    .colors .green { background-color: rgba(76, 175, 80, 0.8); }
-    .colors .blue { background-color: rgba(33, 150, 243, 0.7); }
-    .colors .pink { background-color: rgba(233, 30, 99, 0.7); }
-    .colors .orange { background-color: rgba(255, 152, 0, 0.8); }
-    .colors .purple { background-color: rgba(156, 39, 176, 0.7); }
-    .status { font-size: 12px; color: #666; margin-top: 8px; }
-    code { font-size: 11px; background: #f0f0f0; padding: 1px 4px; border-radius: 2px; }
-  </style>
+  <title>Web Mark settings</title>
+  <link rel="stylesheet" href="../ui/base.css">
+  <link rel="stylesheet" href="options.css">
 </head>
 <body>
-  <h1>Web Mark – Options</h1>
-  <div class="field">
-    <label>Default highlight colour</label>
-    <div class="colors" id="colorPicker"></div>
-  </div>
-  <div class="field">
-    <label>Google Spreadsheet ID (optional)</label>
-    <input type="text" id="spreadsheetId" placeholder="Paste ID from the spreadsheet URL">
-    <p class="status">From the URL: <code>docs.google.com/spreadsheets/d/<strong>THIS_PART</strong>/edit</code> — paste <strong>THIS_PART</strong> here. Leave blank to auto-create a new spreadsheet on first sync.</p>
-  </div>
-  <div class="field">
-    <label>Sheet name for highlights</label>
-    <input type="text" id="highlightsSheetName" placeholder="Highlights">
-    <p class="status">Tab name in your spreadsheet where highlights are stored. Default: <strong>Highlights</strong>.</p>
-  </div>
-  <div class="field">
-    <label>Sheet name for notes</label>
-    <input type="text" id="notesSheetName" placeholder="PageNotes">
-    <p class="status">Tab name in your spreadsheet where page notes are stored. Default: <strong>PageNotes</strong>.</p>
-  </div>
+  <main class="page">
+    <header class="masthead">
+      <img src="../icons/icon128.png" alt="" width="36" height="36">
+      <div>
+        <h1>Web Mark settings</h1>
+        <p class="lede">Changes save as you make them.</p>
+      </div>
+    </header>
+
+    <section class="section" aria-labelledby="h-highlighting">
+      <h2 id="h-highlighting">Highlighting</h2>
+
+      <div class="row">
+        <div class="row-text">
+          <span class="row-label" id="colorLabel">Default colour</span>
+          <p class="row-desc">Used for new highlights. The popup changes it too.</p>
+        </div>
+        <div class="row-control">
+          <div class="swatches" id="colorPicker" role="radiogroup" aria-labelledby="colorLabel"></div>
+          <span class="meaning" id="colorMeaning"></span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="row-text">
+          <span class="row-label">Keyboard shortcut</span>
+          <p class="row-desc">Turns highlighting on or off. When it’s on, the toolbar icon shows <span class="badge-sample">ON</span>.</p>
+        </div>
+        <div class="row-control">
+          <span id="shortcut" class="shortcut"></span>
+          <button type="button" class="btn btn-quiet" id="changeShortcut">Change…</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="row-text">
+          <span class="row-label">Local files</span>
+          <p class="row-desc" id="fileAccessDesc">Checking…</p>
+        </div>
+        <div class="row-control">
+          <span class="status-pill" id="fileAccessPill"></span>
+          <button type="button" class="btn btn-quiet" id="openDetails" hidden>Open extension details</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="sync" aria-labelledby="h-sync">
+      <div class="section-head">
+        <h2 id="h-sync">Google Sheets sync</h2>
+        <span class="status-pill" id="syncPill"></span>
+      </div>
+      <p class="section-desc" id="syncDesc"></p>
+      <p class="notice config-problem" id="syncProblem" hidden></p>
+
+      <ol class="steps" id="setupSteps" hidden>
+        <li>In Google Cloud Console, <a href="https://console.cloud.google.com/apis/library/sheets.googleapis.com" target="_blank" rel="noopener">enable the Google Sheets API</a> for your project.</li>
+        <li><a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Create an OAuth client ID</a> of type <strong>Chrome Extension</strong>. For its Item ID, use this extension’s ID:
+          <span class="copy-field"><code id="extensionId"></code><button type="button" class="icon-btn" id="copyExtensionId" aria-label="Copy extension ID" title="Copy"></button></span>
+        </li>
+        <li>Paste the client ID into <code>manifest.json</code> → <code>oauth2.client_id</code>.</li>
+        <li>Reload Web Mark on the extensions page, then press <strong>Sync</strong> in the popup.</li>
+      </ol>
+      <p class="aside" id="setupAside" hidden>If Google shows “Access blocked”, keep the OAuth consent screen in <strong>Testing</strong> and add your Google account as a test user.</p>
+
+      <div class="fields">
+        <div class="field">
+          <div class="field-head">
+            <label for="spreadsheetId" class="row-label">Spreadsheet</label>
+            <span class="saved" data-for="spreadsheetId" aria-live="polite"></span>
+          </div>
+          <div class="input-with-action">
+            <input type="text" id="spreadsheetId" class="input" placeholder="Paste the spreadsheet link or ID" spellcheck="false" aria-describedby="spreadsheetHelp spreadsheetError" autocomplete="off">
+            <a class="btn btn-quiet" id="openSpreadsheet" target="_blank" rel="noopener" hidden>Open</a>
+          </div>
+          <p class="field-help" id="spreadsheetHelp">Leave empty and the first sync creates a spreadsheet called “Web Mark”.</p>
+          <p class="field-error" id="spreadsheetError" hidden></p>
+        </div>
+
+        <div class="field-pair">
+          <div class="field">
+            <div class="field-head">
+              <label for="highlightsSheetName" class="row-label">Highlights tab</label>
+              <span class="saved" data-for="highlightsSheetName" aria-live="polite"></span>
+            </div>
+            <input type="text" id="highlightsSheetName" class="input" placeholder="Highlights" spellcheck="false" autocomplete="off">
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label for="notesSheetName" class="row-label">Notes tab</label>
+              <span class="saved" data-for="notesSheetName" aria-live="polite"></span>
+            </div>
+            <input type="text" id="notesSheetName" class="input" placeholder="PageNotes" spellcheck="false" autocomplete="off" aria-describedby="sheetNameError">
+          </div>
+        </div>
+        <p class="field-error" id="sheetNameError" hidden></p>
+        <p class="field-help">Missing tabs are created on the next sync.</p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="h-data">
+      <h2 id="h-data">Your data</h2>
+      <p class="section-desc" id="dataSummary">Counting…</p>
+    </section>
+  </main>
+  <script src="../lib/colors.js"></script>
+  <script src="../lib/icons.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

@@ -1,308 +1,691 @@
 /**
- * Content script: selection → highlight, restore highlights on load.
- * Uses lib/xpath.js (loaded before this) and messages background for storage.
+ * Content script: selection → highlight, restore highlights on load, right-click menu.
+ * Uses lib/url.js, lib/colors.js, lib/icons.js and lib/xpath.js (loaded before this);
+ * messages the background for storage.
  */
 
 (function () {
+  const Anchor = window.WebsiteHighlighterXPath;
+  const Colors = window.WebMarkColors;
+  const icon = window.WebMarkIcons.icon;
   const HIGHLIGHT_CLASS_PREFIX = 'wh-highlight wh-highlight-';
-  const COLOR_CLASSES = ['yellow', 'green', 'blue', 'pink', 'orange', 'purple'];
+  const UI_HOST_ID = 'wh-ui-host';
+  const RETRY_WINDOW_MS = 15000;
 
-  function getCurrentColor() {
-    return new Promise(resolve => {
-      chrome.runtime.sendMessage({ action: 'getCurrentColor' }, response => {
-        resolve((response && response.color) || 'yellow');
-      });
-    });
+  // If an older copy of this script is still attached to the page (e.g. the extension was
+  // reloaded and re-injected), switch it off so every action isn't handled twice.
+  if (typeof window.__webMarkTeardown === 'function') {
+    try { window.__webMarkTeardown(); } catch (e) {}
   }
 
-  function normalizeUrl(url) {
-    try {
-      const u = new URL(url);
-      if (u.protocol === 'file:') {
-        return 'file://' + u.pathname;
-      }
-      if (u.origin && u.origin !== 'null') {
-        return u.origin + u.pathname;
-      }
-      return u.protocol + '//' + u.pathname;
-    } catch {
-      return url;
+  const cleanups = [];
+  function listen(target, type, fn, opts) {
+    target.addEventListener(type, fn, opts);
+    cleanups.push(() => target.removeEventListener(type, fn, opts));
+  }
+  function teardown() {
+    while (cleanups.length) {
+      try { cleanups.pop()(); } catch (e) {}
     }
+    if (window.__webMarkTeardown === teardown) window.__webMarkTeardown = null;
   }
+  window.__webMarkTeardown = teardown;
 
-  function isContentUrl(url) {
+  /** False once the extension has been reloaded/removed; this copy of the script is then orphaned. */
+  function extensionAlive() {
     try {
-      const u = new URL(url);
-      const host = u.hostname.toLowerCase();
-      const path = u.pathname || '';
-      if (u.protocol === 'chrome-extension:' || u.protocol === 'chrome:' || u.protocol === 'about:') return false;
-      if (host === 'accounts.google.com' || host.endsWith('.accounts.google.com')) return false;
-      if (host === 'console.cloud.google.com' || host.endsWith('.console.cloud.google.com')) return false;
-      if (host === 'docs.google.com' && path.indexOf('/spreadsheets/') !== -1) return false;
-      return true;
-    } catch {
+      return !!(chrome.runtime && chrome.runtime.id);
+    } catch (e) {
       return false;
     }
   }
 
-  function wrapRangeInHighlight(range, color, id) {
-    if (!range || range.collapsed) return null;
-    const span = document.createElement('span');
-    span.className = HIGHLIGHT_CLASS_PREFIX + (COLOR_CLASSES.includes(color) ? color : 'yellow');
-    span.setAttribute('data-wh-highlight-id', id);
-    try {
-      range.surroundContents(span);
-      return span;
-    } catch (e) {
-      try {
-        const contents = range.extractContents();
-        span.appendChild(contents);
-        range.insertNode(span);
-        return span;
-      } catch (e2) {
-        return null;
+  function send(message) {
+    return new Promise(resolve => {
+      if (!extensionAlive()) {
+        teardown();
+        resolve(null);
+        return;
       }
+      try {
+        chrome.runtime.sendMessage(message, response => {
+          if (chrome.runtime.lastError) {
+            resolve({ error: chrome.runtime.lastError.message });
+            return;
+          }
+          resolve(response || null);
+        });
+      } catch (e) {
+        resolve({ error: String(e && e.message || e) });
+      }
+    });
+  }
+
+  function getSettings() {
+    return new Promise(resolve => {
+      const fallback = { enabled: false, color: 'yellow' };
+      if (!extensionAlive()) {
+        teardown();
+        resolve(fallback);
+        return;
+      }
+      try {
+        chrome.storage.local.get(['highlightingEnabled', 'selectedColor'], result => {
+          if (chrome.runtime.lastError || !result) {
+            resolve(fallback);
+            return;
+          }
+          resolve({
+            enabled: result.highlightingEnabled === true,
+            color: Colors.isValid(result.selectedColor) ? result.selectedColor : 'yellow'
+          });
+        });
+      } catch (e) {
+        resolve(fallback);
+      }
+    });
+  }
+
+  function pageKey() {
+    return normalizeUrl(window.location.href);
+  }
+
+  function newId() {
+    return 'h_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
+  }
+
+  function spansFor(id) {
+    return Array.from(document.querySelectorAll('[data-wh-highlight-id="' + CSS.escape(id) + '"]'));
+  }
+
+  function elementOf(node) {
+    return node && (node.nodeType === 1 ? node : node.parentElement);
+  }
+
+  function isInOwnUi(node) {
+    const el = elementOf(node);
+    return !!(el && el.closest && el.closest('#' + UI_HOST_ID));
+  }
+
+  function isEditable(node) {
+    const el = elementOf(node);
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    return !!(el.closest && el.closest('input, textarea, select'));
+  }
+
+  /** Highlights of this page we know about (id → stored object); used for Copy and Undo. */
+  let known = new Map();
+  /** Highlights created here whose save hasn't been confirmed yet; never unwrap these on sync. */
+  const unsaved = new Set();
+
+  // ---------- wrapping ----------
+
+  /**
+   * Wrap every text segment inside `range` in its own <span> (all sharing one highlight id).
+   * Unlike surroundContents/extractContents this never moves or clones elements, so a
+   * selection spanning several paragraphs, list items or links leaves the page intact.
+   */
+  function wrapRange(range, color, id) {
+    if (!range || range.collapsed) return [];
+    const root = range.commonAncestorContainer;
+    const segments = [];
+    const consider = node => {
+      const parent = node.parentNode;
+      if (!parent || Anchor.SKIP_PARENTS.test(parent.nodeName) || isInOwnUi(node)) return;
+      const start = node === range.startContainer ? range.startOffset : 0;
+      const end = node === range.endContainer ? range.endOffset : node.data.length;
+      if (end <= start) return;
+      // Whitespace-only nodes sit between block elements (e.g. inside <ul> or <tr>), where a <span> would be invalid.
+      if (!node.data.trim()) return;
+      segments.push({ node, start, end });
+    };
+    if (root.nodeType === Node.TEXT_NODE) {
+      consider(root);
+    } else {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (range.intersectsNode(node)) consider(node);
+      }
+    }
+    const cls = HIGHLIGHT_CLASS_PREFIX + (Colors.isValid(color) ? color : 'yellow');
+    const spans = [];
+    for (const seg of segments) {
+      let node = seg.node;
+      if (seg.end < node.data.length) node.splitText(seg.end);
+      if (seg.start > 0) node = node.splitText(seg.start);
+      const span = document.createElement('span');
+      span.className = cls;
+      span.setAttribute('data-wh-highlight-id', id);
+      node.parentNode.insertBefore(span, node);
+      span.appendChild(node);
+      spans.push(span);
+    }
+    return spans;
+  }
+
+  function unwrapHighlight(id) {
+    for (const span of spansFor(id)) {
+      const parent = span.parentNode;
+      if (!parent) continue;
+      while (span.firstChild) parent.insertBefore(span.firstChild, span);
+      parent.removeChild(span);
     }
   }
 
-  function applyStoredHighlight(h) {
-    const doc = document;
-    const root = doc.documentElement;
-    const range = WebsiteHighlighterXPath.rangeFromPaths(
-      doc,
-      h.startXPath,
-      h.startOffset,
-      h.endXPath,
-      h.endOffset,
-      root
-    );
-    if (!range) return false;
-    wrapRangeInHighlight(range, h.color || 'yellow', h.id);
+  function setHighlightColor(id, color) {
+    if (!Colors.isValid(color)) return;
+    for (const span of spansFor(id)) {
+      const flashing = span.classList.contains('wh-flash');
+      span.className = HIGHLIGHT_CLASS_PREFIX + color + (flashing ? ' wh-flash' : '');
+    }
+  }
+
+  // ---------- creating highlights ----------
+
+  function highlightRange(range, color) {
+    if (!range || range.collapsed) return false;
+    const url = pageKey();
+    if (!isContentUrl(window.location.href)) return false;
+    if (isEditable(range.startContainer) || isEditable(range.endContainer)) return false;
+    if (isInOwnUi(range.commonAncestorContainer)) return false;
+    const text = range.toString();
+    if (!text.trim()) return false;
+    const anchor = Anchor.serializeRange(range);
+    if (!anchor) return false;
+    const id = newId();
+    const spans = wrapRange(range, color, id);
+    if (spans.length === 0) return false;
+    const highlight = {
+      id,
+      text,
+      startXPath: anchor.startXPath,
+      startOffset: anchor.startOffset,
+      endXPath: anchor.endXPath,
+      endOffset: anchor.endOffset,
+      color,
+      createdAt: new Date().toISOString()
+    };
+    known.set(id, highlight);
+    unsaved.add(id);
+    send({ action: 'saveHighlight', url, highlight, title: document.title }).then(response => {
+      unsaved.delete(id);
+      if (!response || response.error) {
+        console.warn('[Web Mark] Save highlight failed:', response && response.error);
+        unwrapHighlight(id);
+        known.delete(id);
+        toast('Couldn’t save that highlight. Try again.');
+      }
+    });
+    // Keep the highlighted text selected (wrapping can disturb the native selection).
+    try {
+      const sel = window.getSelection();
+      const r = document.createRange();
+      r.setStartBefore(spans[0]);
+      r.setEndAfter(spans[spans.length - 1]);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    } catch (e) {}
     return true;
   }
 
-  function restoreHighlights(highlights) {
-    if (!Array.isArray(highlights) || highlights.length === 0) return;
-    for (let i = highlights.length - 1; i >= 0; i--) {
-      applyStoredHighlight(highlights[i]);
-    }
-  }
-
-  function onPageLoad() {
-    const url = normalizeUrl(window.location.href);
-    chrome.runtime.sendMessage({ action: 'getHighlights', url }, function (response) {
-      if (response && response.highlights && response.highlights.length > 0) {
-        function doRestore() {
-          restoreHighlights(response.highlights);
-        }
-        if (document.readyState === 'complete') {
-          setTimeout(doRestore, 50);
-        } else {
-          window.addEventListener('load', function () { setTimeout(doRestore, 50); });
-        }
-      }
-    });
-  }
-
-  function updateHighlightSpanColor(span, color) {
-    if (!span || !COLOR_CLASSES.includes(color)) return;
-    span.className = HIGHLIGHT_CLASS_PREFIX + color;
-  }
-
-  function saveSelectionAsHighlight(color) {
-    const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0) return;
-    const range = sel.getRangeAt(0);
-    if (range.collapsed) return;
-    const serialized = WebsiteHighlighterXPath.serializeRange(range, document.documentElement);
-    if (!serialized) return;
-    const highlightedText = range.toString();
-    const id = 'h_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
-    const colorToUse = color || 'yellow';
-    const span = wrapRangeInHighlight(range, colorToUse, id);
-    if (!span) return;
-    const highlight = {
-      id,
-      text: highlightedText,
-      startXPath: serialized.startXPath,
-      startOffset: serialized.startOffset,
-      endXPath: serialized.endXPath,
-      endOffset: serialized.endOffset,
-      color: colorToUse,
-      createdAt: new Date().toISOString()
-    };
-    const url = normalizeUrl(window.location.href);
-    if (!isContentUrl(url)) return;
-    chrome.runtime.sendMessage({ action: 'saveHighlight', url, highlight }, function (response) {
-      if (response && response.error) {
-        console.warn('[Web Mark] Save highlight failed:', response.error);
-      }
-    });
-  }
-
-  function onMouseUp() {
-    chrome.runtime.sendMessage({ action: 'getHighlightingEnabled' }, function (response) {
-      if (!(response && response.enabled)) return;
-      runMouseUpHighlight();
-    });
-  }
-
-  function runMouseUpHighlight() {
+  function onMouseUp(e) {
+    if (e.button !== 0) return; // right/middle clicks must not create highlights
+    if (isInOwnUi(e.target)) return;
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
-    const range = sel.getRangeAt(0);
+    // Capture the range now; the selection may change before the settings arrive.
+    const range = sel.getRangeAt(0).cloneRange();
     if (range.collapsed) return;
-    const serialized = WebsiteHighlighterXPath.serializeRange(range, document.documentElement);
-    if (!serialized) return;
-    const highlightedText = range.toString();
-    const id = 'h_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
-    var span = wrapRangeInHighlight(range, 'yellow', id);
-    if (!span) return;
-    const highlightPayload = {
-      id,
-      text: highlightedText,
-      startXPath: serialized.startXPath,
-      startOffset: serialized.startOffset,
-      endXPath: serialized.endXPath,
-      endOffset: serialized.endOffset,
-      color: 'yellow',
-      createdAt: new Date().toISOString()
-    };
-    const url = normalizeUrl(window.location.href);
-    if (!isContentUrl(url)) return;
-    getCurrentColor().then(function (color) {
-      const colorToUse = color || 'yellow';
-      updateHighlightSpanColor(span, colorToUse);
-      highlightPayload.color = colorToUse;
-      chrome.runtime.sendMessage({ action: 'saveHighlight', url, highlight: highlightPayload }, function (response) {
-        if (response && response.error) {
-          console.warn('[Web Mark] Save highlight failed:', response.error);
-        }
-      });
+    getSettings().then(settings => {
+      if (settings.enabled) highlightRange(range, settings.color);
     });
   }
 
-  function showToast(message) {
-    var el = document.createElement('div');
-    el.className = 'wh-toast';
-    el.textContent = message;
-    document.body.appendChild(el);
-    setTimeout(function () {
-      el.classList.add('wh-toast-hide');
-      setTimeout(function () {
-        if (el.parentNode) el.parentNode.removeChild(el);
-      }, 300);
-    }, 2500);
-  }
+  // ---------- restoring highlights ----------
 
-  function unwrapHighlight(span) {
-    if (!span || !span.parentNode) return;
-    while (span.firstChild) {
-      span.parentNode.insertBefore(span.firstChild, span);
+  let pending = [];
+  let observer = null;
+  let retryTimer = null;
+  let retryDeadline = 0;
+
+  /** Apply stored highlights that aren't on the page yet. Returns the ones that couldn't be placed. */
+  function applyHighlights(list) {
+    const missing = [];
+    for (const h of list) {
+      if (!h || !h.id) continue;
+      if (spansFor(h.id).length > 0) continue;
+      const found = Anchor.locate(document, h);
+      if (!found) {
+        missing.push(h);
+        continue;
+      }
+      const fresh = found.reanchor ? Anchor.serializeRange(found.range) : null;
+      if (wrapRange(found.range, h.color || 'yellow', h.id).length === 0) {
+        missing.push(h);
+        continue;
+      }
+      if (fresh) {
+        send({ action: 'updateHighlight', url: pageKey(), highlightId: h.id, anchor: fresh });
+      }
     }
-    span.parentNode.removeChild(span);
+    return missing;
   }
 
-  function showHighlightContextMenu(e, span) {
-    e.preventDefault();
-    e.stopPropagation();
-    var menu = document.getElementById('wh-context-menu');
-    if (menu) menu.remove();
-    menu = document.createElement('div');
+  function stopRetrying() {
+    if (observer) observer.disconnect();
+    observer = null;
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+
+  /** Pages that render content after load (SPAs, lazy sections): keep trying for a while. */
+  function retryMissing() {
+    retryTimer = null;
+    pending = applyHighlights(pending);
+    if (pending.length === 0 || Date.now() > retryDeadline) stopRetrying();
+  }
+
+  function restore(highlights) {
+    if (!Array.isArray(highlights) || highlights.length === 0) return;
+    pending = applyHighlights(highlights);
+    if (pending.length === 0 || !document.body) return;
+    retryDeadline = Date.now() + RETRY_WINDOW_MS;
+    if (!observer) {
+      observer = new MutationObserver(() => {
+        if (!retryTimer) retryTimer = setTimeout(retryMissing, 250);
+      });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      cleanups.push(stopRetrying);
+    }
+    if (!retryTimer) retryTimer = setTimeout(retryMissing, 250);
+  }
+
+  function remember(list) {
+    const next = new Map((list || []).filter(h => h && h.id).map(h => [h.id, h]));
+    // Keep local highlights whose save is still in flight.
+    unsaved.forEach(id => {
+      if (!next.has(id) && known.has(id)) next.set(id, known.get(id));
+    });
+    known = next;
+  }
+
+  function loadAndRestore() {
+    return send({ action: 'getHighlights', url: pageKey() }).then(response => {
+      if (response && Array.isArray(response.highlights)) {
+        remember(response.highlights);
+        restore(response.highlights);
+        return true;
+      }
+      return false;
+    });
+  }
+
+  /** Storage changed elsewhere (popup, library, import, another tab): bring the page in line. */
+  function reconcile(list) {
+    const byId = new Map(list.filter(h => h && h.id).map(h => [h.id, h]));
+    const onPage = new Set(Array.from(document.querySelectorAll('.wh-highlight[data-wh-highlight-id]'))
+      .map(s => s.getAttribute('data-wh-highlight-id')));
+    onPage.forEach(id => {
+      if (!byId.has(id) && !unsaved.has(id)) unwrapHighlight(id);
+    });
+    byId.forEach((h, id) => {
+      const first = spansFor(id)[0];
+      if (first && h.color && !first.classList.contains('wh-highlight-' + h.color)) setHighlightColor(id, h.color);
+    });
+    remember(list);
+    restore(list);
+  }
+
+  function onStorageChanged(changes, area) {
+    if (area !== 'local' || !extensionAlive()) return;
+    const change = changes['highlights_' + pageKey()];
+    if (!change) return;
+    reconcile(Array.isArray(change.newValue) ? change.newValue : []);
+  }
+
+  function scrollToHighlight(id) {
+    const spans = spansFor(id);
+    if (spans.length === 0) return false;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    spans[0].scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+    spans.forEach(s => {
+      s.classList.remove('wh-flash');
+      void s.offsetWidth; // restart the animation
+      s.classList.add('wh-flash');
+    });
+    setTimeout(() => spans.forEach(s => s.classList.remove('wh-flash')), 1600);
+    return true;
+  }
+
+  function highlightOrder() {
+    const seen = new Set();
+    document.querySelectorAll('.wh-highlight[data-wh-highlight-id]').forEach(s => seen.add(s.getAttribute('data-wh-highlight-id')));
+    return Array.from(seen);
+  }
+
+  // ---------- in-page UI (isolated in a shadow root so page CSS can't touch it) ----------
+
+  const UI_CSS = `
+    :host { all: initial; }
+    * { box-sizing: border-box; }
+    .menu, .toast {
+      --bg: oklch(1 0 0); --ink: oklch(0.24 0.012 180); --ink-2: oklch(0.41 0.012 180);
+      --line: oklch(0.9 0.006 180); --hover: oklch(0.953 0.006 180);
+      --danger: oklch(0.52 0.18 27); --danger-soft: oklch(0.962 0.022 27); --focus: oklch(0.56 0.11 180);
+      font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: var(--ink);
+    }
+    @media (prefers-color-scheme: dark) {
+      .menu, .toast {
+        --bg: oklch(0.24 0.006 180); --ink: oklch(0.94 0.006 180); --ink-2: oklch(0.8 0.01 180);
+        --line: oklch(0.34 0.008 180); --hover: oklch(0.3 0.008 180);
+        --danger: oklch(0.73 0.15 27); --danger-soft: oklch(0.32 0.06 27); --focus: oklch(0.75 0.1 180);
+      }
+    }
+    .menu {
+      position: fixed; inset: auto; margin: 0;
+      display: none; align-items: center; gap: 6px;
+      padding: 6px; border: 1px solid var(--line); border-radius: 12px;
+      background: var(--bg);
+      box-shadow: 0 1px 2px oklch(0 0 0 / 0.08), 0 12px 32px oklch(0 0 0 / 0.18);
+      opacity: 0; transform: translateY(-3px) scale(0.98); transform-origin: top left;
+      transition: opacity 140ms cubic-bezier(0.22,1,0.36,1), transform 140ms cubic-bezier(0.22,1,0.36,1),
+        display 140ms allow-discrete, overlay 140ms allow-discrete;
+    }
+    .menu:popover-open { display: flex; opacity: 1; transform: none; }
+    .menu:focus { outline: none; }
+    @starting-style { .menu:popover-open { opacity: 0; transform: translateY(-3px) scale(0.98); } }
+    .swatches { display: flex; align-items: center; gap: 4px; }
+    .gap { width: 6px; }
+    .sep { width: 1px; align-self: stretch; margin: 2px 2px; background: var(--line); }
+    button { font: inherit; color: inherit; margin: 0; }
+    .wh-menu-color {
+      display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px;
+      background: var(--sw); box-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.14); cursor: pointer;
+      transition: transform 120ms cubic-bezier(0.22,1,0.36,1);
+    }
+    .wh-menu-color:hover { transform: translateY(-1px); }
+    .wh-menu-color svg { color: #fff; opacity: 0; }
+    .wh-menu-color.dark-check svg { color: oklch(0.22 0.02 90); }
+    .wh-menu-color[aria-pressed="true"] { box-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.14), 0 0 0 2px var(--bg), 0 0 0 3.5px var(--ink); }
+    .wh-menu-color[aria-pressed="true"] svg { opacity: 1; }
+    .ibtn {
+      display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px;
+      background: none; color: var(--ink-2); cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+    .ibtn:hover { background: var(--hover); color: var(--ink); }
+    .ibtn.wh-menu-remove:hover { background: var(--danger-soft); color: var(--danger); }
+    button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .toast {
+      position: fixed; inset: auto auto 24px 50%; margin: 0; transform: translateX(-50%);
+      display: none; align-items: center; gap: 12px;
+      padding: 8px 8px 8px 14px; border: 0; border-radius: 10px;
+      background: oklch(0.24 0.012 180); color: oklch(0.96 0.004 180);
+      box-shadow: 0 10px 30px oklch(0 0 0 / 0.25);
+      opacity: 0;
+      transition: opacity 180ms cubic-bezier(0.22,1,0.36,1), display 180ms allow-discrete, overlay 180ms allow-discrete;
+    }
+    .toast:popover-open { display: flex; opacity: 1; }
+    @starting-style { .toast:popover-open { opacity: 0; } }
+    .toast.solo { padding-right: 14px; }
+    .toast .undo {
+      height: 26px; padding: 0 10px; border: 0; border-radius: 6px; cursor: pointer;
+      background: oklch(1 0 0 / 0.12); color: oklch(0.86 0.09 180); font-weight: 600;
+    }
+    .toast .undo:hover { background: oklch(1 0 0 / 0.2); }
+    @media (prefers-reduced-motion: reduce) {
+      .menu, .toast, .wh-menu-color { transition: none; transform: none; }
+      .toast { transform: translateX(-50%); }
+    }
+  `;
+
+  let ui = null;
+  function getUi() {
+    if (ui && ui.host.isConnected) return ui;
+    const host = document.createElement('div');
+    host.id = UI_HOST_ID;
+    const root = host.attachShadow({ mode: 'open' });
+    const style = document.createElement('style');
+    style.textContent = UI_CSS;
+    const menu = document.createElement('div');
     menu.id = 'wh-context-menu';
-    menu.className = 'wh-context-menu';
-    var removeBtn = document.createElement('button');
-    removeBtn.type = 'button';
-    removeBtn.textContent = 'Remove highlight';
-    removeBtn.className = 'wh-menu-remove';
-    removeBtn.addEventListener('click', function () {
-      var id = span.getAttribute('data-wh-highlight-id');
-      var url = normalizeUrl(window.location.href);
-      unwrapHighlight(span);
-      chrome.runtime.sendMessage({ action: 'removeHighlight', url, highlightId: id });
-      hideMenu();
-      showToast('Removed. Click Sync to Google Sheets to update the sheet.');
-    });
-    menu.appendChild(removeBtn);
-    var colorLabel = document.createElement('span');
-    colorLabel.className = 'wh-menu-label';
-    colorLabel.textContent = 'Change color:';
-    menu.appendChild(colorLabel);
-    var colorRow = document.createElement('div');
-    colorRow.className = 'wh-menu-colors';
-    COLOR_CLASSES.forEach(function (c) {
-      var btn = document.createElement('button');
+    menu.className = 'menu';
+    menu.setAttribute('popover', 'auto');
+    menu.setAttribute('role', 'toolbar');
+    menu.setAttribute('aria-label', 'Highlight');
+    const toastEl = document.createElement('div');
+    toastEl.className = 'toast';
+    toastEl.setAttribute('popover', 'manual');
+    toastEl.setAttribute('role', 'status');
+    root.append(style, menu, toastEl);
+    (document.body || document.documentElement).appendChild(host);
+    ui = { host, root, menu, toast: toastEl };
+    return ui;
+  }
+
+  let toastTimer = null;
+  function toast(message, action) {
+    const { toast: el } = getUi();
+    el.textContent = '';
+    const msg = document.createElement('span');
+    msg.textContent = message;
+    el.appendChild(msg);
+    el.classList.toggle('solo', !action);
+    if (action) {
+      const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'wh-menu-color ' + c;
-      btn.title = c;
-      btn.addEventListener('click', function () {
-        updateHighlightSpanColor(span, c);
-        var id = span.getAttribute('data-wh-highlight-id');
-        var url = normalizeUrl(window.location.href);
-        chrome.runtime.sendMessage({ action: 'updateHighlight', url, highlightId: id, color: c });
-        hideMenu();
+      btn.className = 'undo';
+      btn.textContent = action.label;
+      btn.addEventListener('click', () => {
+        hideToast();
+        action.run();
       });
-      colorRow.appendChild(btn);
-    });
-    menu.appendChild(colorRow);
-    document.body.appendChild(menu);
-    var x = e.clientX;
-    var y = e.clientY;
-    menu.style.left = x + 'px';
-    menu.style.top = y + 'px';
-    setTimeout(function () {
-      document.addEventListener('click', hideMenu);
-      document.addEventListener('contextmenu', hideMenu);
-    }, 0);
-    function hideMenu() {
-      document.removeEventListener('click', hideMenu);
-      document.removeEventListener('contextmenu', hideMenu);
-      if (menu.parentNode) menu.remove();
+      el.appendChild(btn);
+    }
+    try {
+      if (el.matches(':popover-open')) el.hidePopover();
+      el.showPopover();
+    } catch (e) {}
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, action ? 5000 : 2200);
+  }
+  function hideToast() {
+    clearTimeout(toastTimer);
+    if (ui && ui.toast.matches(':popover-open')) {
+      try { ui.toast.hidePopover(); } catch (e) {}
     }
   }
 
-  document.addEventListener('contextmenu', function (e) {
-    var target = e.target;
-    while (target && target !== document.body) {
-      if (target.classList && target.classList.contains('wh-highlight')) {
-        showHighlightContextMenu(e, target);
+  function hideMenu() {
+    if (ui && ui.menu.matches(':popover-open')) {
+      try { ui.menu.hidePopover(); } catch (e) {}
+    }
+  }
+  cleanups.push(() => {
+    hideMenu();
+    hideToast();
+    if (ui) ui.host.remove();
+  });
+
+  function copyText(text) {
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+      getUi().root.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      ta.remove();
+      return ok;
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(() => true, fallback);
+    }
+    return Promise.resolve(fallback());
+  }
+
+  function textOf(id) {
+    const h = known.get(id);
+    if (h && h.text) return h.text;
+    return spansFor(id).map(s => s.textContent).join(' ');
+  }
+
+  function removeWithUndo(id) {
+    const url = pageKey();
+    unwrapHighlight(id);
+    send({ action: 'removeHighlight', url, highlightId: id }).then(response => {
+      if (!response || !response.ok) {
+        toast('Couldn’t remove that highlight from storage.');
+        loadAndRestore();
         return;
       }
-      target = target.parentNode;
-    }
-  }, true);
+      const removed = response.removed;
+      toast('Highlight removed', removed ? {
+        label: 'Undo',
+        run: () => send({ action: 'saveHighlight', url, highlight: removed, title: document.title })
+      } : null);
+    });
+  }
 
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.action === 'restoreHighlights') {
-      chrome.runtime.sendMessage({ action: 'getHighlights', url: normalizeUrl(window.location.href) }, response => {
-        if (response && response.highlights) {
-          restoreHighlights(response.highlights);
-          sendResponse({ ok: true });
-        } else {
-          sendResponse({ ok: false });
-        }
-      });
-      return true;
-    }
-    if (message.action === 'highlightSelection') {
-      var sel = window.getSelection();
-      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
-        getCurrentColor().then(function (color) {
-          saveSelectionAsHighlight(color);
-          sendResponse({ ok: true });
-        });
-      } else {
-        sendResponse({ ok: false });
+  function showHighlightMenu(e, id) {
+    e.preventDefault();
+    e.stopPropagation();
+    const { menu } = getUi();
+    hideMenu();
+    menu.textContent = '';
+    const currentSpan = spansFor(id)[0];
+    const current = Colors.list.find(c => currentSpan && currentSpan.classList.contains('wh-highlight-' + c.id));
+
+    const row = document.createElement('div');
+    row.className = 'swatches';
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'Change colour');
+    Colors.list.forEach((c, i) => {
+      if (i === 4) {
+        const gap = document.createElement('span');
+        gap.className = 'gap';
+        row.appendChild(gap);
       }
-      return true;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wh-menu-color ' + c.id + (c.darkCheck ? ' dark-check' : '');
+      btn.style.setProperty('--sw', c.solid);
+      btn.title = c.name + ' · ' + c.meaning;
+      btn.setAttribute('aria-label', c.name);
+      btn.setAttribute('aria-pressed', String(!!current && current.id === c.id));
+      btn.innerHTML = icon('check', 14);
+      btn.addEventListener('click', () => {
+        hideMenu();
+        setHighlightColor(id, c.id);
+        const h = known.get(id);
+        if (h) h.color = c.id;
+        send({ action: 'updateHighlight', url: pageKey(), highlightId: id, color: c.id });
+      });
+      row.appendChild(btn);
+    });
+
+    const sep = document.createElement('span');
+    sep.className = 'sep';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'ibtn wh-menu-copy';
+    copyBtn.title = 'Copy text';
+    copyBtn.setAttribute('aria-label', 'Copy text');
+    copyBtn.innerHTML = icon('copy', 16);
+    copyBtn.addEventListener('click', () => {
+      hideMenu();
+      copyText(textOf(id)).then(ok => toast(ok ? 'Copied to clipboard' : 'Couldn’t copy on this page'));
+    });
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'ibtn wh-menu-remove';
+    removeBtn.title = 'Remove highlight';
+    removeBtn.setAttribute('aria-label', 'Remove highlight');
+    removeBtn.innerHTML = icon('trash', 16);
+    removeBtn.addEventListener('click', () => {
+      hideMenu();
+      removeWithUndo(id);
+    });
+
+    menu.append(row, sep, copyBtn, removeBtn);
+    try { menu.showPopover(); } catch (err) { return; }
+    // Place just below-right of the pointer, kept inside the viewport.
+    const rect = menu.getBoundingClientRect();
+    const x = Math.max(8, Math.min(e.clientX + 4, window.innerWidth - rect.width - 8));
+    const below = e.clientY + 10;
+    const y = below + rect.height + 8 > window.innerHeight ? Math.max(8, e.clientY - rect.height - 10) : below;
+    menu.style.left = x + 'px';
+    menu.style.top = y + 'px';
+    // Focus the toolbar (not a button) so Esc/Tab work without a focus ring on mouse open.
+    menu.tabIndex = -1;
+    menu.focus({ preventScroll: true });
+  }
+
+  function onContextMenu(e) {
+    if (isInOwnUi(e.target)) {
+      e.preventDefault();
+      return;
     }
+    const el = elementOf(e.target);
+    const span = el && el.closest ? el.closest('.wh-highlight') : null;
+    if (!span) return;
+    if (!extensionAlive()) {
+      teardown();
+      return;
+    }
+    showHighlightMenu(e, span.getAttribute('data-wh-highlight-id'));
+  }
+
+  // ---------- wiring ----------
+
+  function onMessage(message, sender, sendResponse) {
+    switch (message && message.action) {
+      case 'restoreHighlights':
+        loadAndRestore().then(ok => sendResponse({ ok }));
+        return true;
+      case 'scrollToHighlight':
+        sendResponse({ ok: scrollToHighlight(message.id) });
+        return false;
+      case 'getHighlightOrder':
+        sendResponse({ ids: highlightOrder() });
+        return false;
+      case 'highlightSelection': {
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+          sendResponse({ ok: false });
+          return false;
+        }
+        const range = sel.getRangeAt(0).cloneRange();
+        getSettings().then(settings => sendResponse({ ok: highlightRange(range, settings.color) }));
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+
+  listen(document, 'mouseup', onMouseUp, false);
+  listen(document, 'contextmenu', onContextMenu, true);
+  listen(window, 'scroll', hideMenu, { capture: true, passive: true });
+  listen(window, 'resize', hideMenu, false);
+  chrome.runtime.onMessage.addListener(onMessage);
+  chrome.storage.onChanged.addListener(onStorageChanged);
+  cleanups.push(() => {
+    try {
+      chrome.runtime.onMessage.removeListener(onMessage);
+      chrome.storage.onChanged.removeListener(onStorageChanged);
+    } catch (e) {}
   });
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', onPageLoad);
+    document.addEventListener('DOMContentLoaded', loadAndRestore, { once: true });
   } else {
-    onPageLoad();
+    loadAndRestore();
   }
-
-  document.addEventListener('mouseup', onMouseUp, false);
 })();
